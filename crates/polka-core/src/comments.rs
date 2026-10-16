@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use libsocial::comments::{Comment, CommentPage, CommentSort, Target, Vote};
+use libsocial::comments::{Comment, CommentPage, CommentSort, Target, Vote, Votes};
 use libsocial::rich::Doc;
 
 /// Комментарий в списке для показа.
@@ -149,23 +149,7 @@ impl Thread {
             Some(c) => c,
             None => self.sticky.iter_mut().find(|c| c.id == id)?,
         };
-        let before = comment.votes.clone();
-        let v = &mut comment.votes;
-        match v.user {
-            Some(Vote::Up) => v.up = v.up.saturating_sub(1),
-            Some(Vote::Down) => v.down = v.down.saturating_sub(1),
-            None => {}
-        }
-        if v.user == Some(vote) {
-            v.user = None;
-        } else {
-            v.user = Some(vote);
-            match vote {
-                Vote::Up => v.up += 1,
-                Vote::Down => v.down += 1,
-            }
-        }
-        Some(before)
+        Some(toggle_vote(&mut comment.votes, vote))
     }
 
     pub fn restore_votes(&mut self, id: u64, votes: libsocial::comments::Votes) {
@@ -237,6 +221,28 @@ impl Thread {
             }
         }
     }
+}
+
+/// Голос пользователя сразу, не дожидаясь сервера, по правилам сайта: тот же голос
+/// снимается, противоположный заменяет прежний. Так голосуют за комментарии, отзывы
+/// и похожие тайтлы. Возвращает прежние голоса, чтобы откатить при ошибке.
+pub fn toggle_vote(v: &mut Votes, vote: Vote) -> Votes {
+    let before = v.clone();
+    match v.user {
+        Some(Vote::Up) => v.up = v.up.saturating_sub(1),
+        Some(Vote::Down) => v.down = v.down.saturating_sub(1),
+        None => {}
+    }
+    if v.user == Some(vote) {
+        v.user = None;
+    } else {
+        v.user = Some(vote);
+        match vote {
+            Vote::Up => v.up += 1,
+            Vote::Down => v.down += 1,
+        }
+    }
+    before
 }
 
 /// Сколько комментариев к странице главы, по первой странице ответа: число корней

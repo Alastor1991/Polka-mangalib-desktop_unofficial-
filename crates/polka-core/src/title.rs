@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use libsocial::bookmarks::parse_timecode;
-use libsocial::models::{Branch, Chapter, ChapterBranch, Episode, EpisodeDetails, Player, PlayerKind, TitleDetails};
+use libsocial::models::{
+    Branch, Chapter, ChapterBranch, Episode, EpisodeDetails, Player, PlayerKind, Rating, TitleDetails,
+};
 use libsocial::{Bookmark, Site};
 
 use crate::context::Core;
@@ -232,6 +234,8 @@ pub struct TitlePage {
     pub team: Option<u64>,
     /// Загруженные серии со списком плееров.
     pub episodes: HashMap<u64, EpisodeDetails>,
+    /// Рейтинг до своей оценки, пока запрос в пути.
+    rating_before: Option<Option<Rating>>,
 }
 
 impl TitlePage {
@@ -255,6 +259,7 @@ impl TitlePage {
             teams: Vec::new(),
             team: None,
             episodes: HashMap::new(),
+            rating_before: None,
         };
         page.refresh_local(core);
         page
@@ -296,6 +301,67 @@ impl TitlePage {
 
     pub fn title_id(&self) -> u64 {
         self.data.details.short.id
+    }
+
+    // --- Своя оценка ---
+
+    /// Рейтинг тайтла и своя оценка (`user`, 0 – не оценивал).
+    pub fn rating(&self) -> Rating {
+        self.data.details.short.rating.clone().unwrap_or_default()
+    }
+
+    /// Своя оценка 1–10 сразу, `0` снимает её. Средняя и число оценок
+    /// пересчитываются по своей оценке, подпись средней пишется заново, подпись
+    /// числа оценок пропадает, если число изменилось. `true` – пора отправить
+    /// `Client::rate_title`, его ответ отдают в `rating_saved`, ошибку – в
+    /// `rating_failed`. `false`, если оценка та же или прежний запрос ещё в пути:
+    /// тогда ничего не меняется, иначе откат первой оценки стёр бы вторую.
+    pub fn rate(&mut self, score: u8) -> bool {
+        let score = u64::from(score.min(10));
+        if self.rating_before.is_some() || self.rating().user == score {
+            return false;
+        }
+        self.rating_before = Some(self.data.details.short.rating.clone());
+        let rating = self.data.details.short.rating.get_or_insert_with(Rating::default);
+        let total = f64::from(rating.average) * rating.votes as f64;
+        let (total, votes) = match (rating.user, score) {
+            (0, new) => (total + new as f64, rating.votes + 1),
+            (old, 0) => (total - old as f64, rating.votes.saturating_sub(1)),
+            (old, new) => (total - old as f64 + new as f64, rating.votes),
+        };
+        rating.average = if votes > 0 {
+            (total.max(0.0) / votes as f64) as f32
+        } else {
+            0.0
+        };
+        if votes != rating.votes {
+            rating.votes_formatted = None;
+        }
+        rating.votes = votes;
+        rating.user = score;
+        rating.average_formatted = Some(format!("{:.1}", rating.average));
+        true
+    }
+
+    /// Рейтинг из ответа сервера. Подписей сайта в ответе нет: подпись средней
+    /// пишется по числу, подпись числа оценок остаётся прежней, если число то же.
+    pub fn rating_saved(&mut self, mut rating: Rating) {
+        self.rating_before = None;
+        let shown = self.rating();
+        if rating.average_formatted.is_none() {
+            rating.average_formatted = Some(format!("{:.1}", rating.average));
+        }
+        if rating.votes_formatted.is_none() && rating.votes == shown.votes {
+            rating.votes_formatted = shown.votes_formatted;
+        }
+        self.data.details.short.rating = Some(rating);
+    }
+
+    /// Сервер ответил ошибкой: оценка как была.
+    pub fn rating_failed(&mut self) {
+        if let Some(before) = self.rating_before.take() {
+            self.data.details.short.rating = before;
+        }
     }
 
     // --- Главы ---
@@ -904,6 +970,58 @@ mod tests {
 
     fn page(core: &Core) -> TitlePage {
         TitlePage::new(core, Site::MangaLib, "7--x".into(), manga())
+    }
+
+    #[tokio::test]
+    async fn own_rating_is_estimated_and_restored() {
+        let dir = temp_dir("rating");
+        let core = Core::for_tests(&dir, "http://127.0.0.1:9/api");
+        let mut p = page(&core);
+        // Нет рейтинга вовсе, первая оценка.
+        assert!(p.rate(12));
+        assert_eq!((p.rating().votes, p.rating().user, p.rating().average), (1, 10, 10.0));
+        // Пока запрос в пути, вторая оценка не начинается.
+        assert!(!p.rate(5));
+        p.rating_failed();
+        assert!(p.data.details.short.rating.is_none());
+
+        p.data.details.short.rating =
+            Some(serde_json::from_value(json!({"average": 8.0, "votes": 4, "user": 0, "votesFormated": "4"})).unwrap());
+        assert!(p.rate(10));
+        let r = p.rating();
+        assert_eq!((r.votes, r.user, r.average_formatted.as_deref()), (5, 10, Some("8.4")));
+        assert!(r.votes_formatted.is_none());
+        // Сервер ответил без подписей.
+        p.rating_saved(serde_json::from_value(json!({"average": "8.4", "votes": 5, "user": 10})).unwrap());
+        assert_eq!(p.rating().average_formatted.as_deref(), Some("8.4"));
+        // Та же оценка – запроса нет.
+        assert!(!p.rate(10));
+        // Сменить оценку: число оценок то же, его подпись остаётся.
+        p.data.details.short.rating.as_mut().unwrap().votes_formatted = Some("5".into());
+        assert!(p.rate(5));
+        assert_eq!(
+            (
+                p.rating().votes,
+                p.rating().average_formatted.as_deref(),
+                p.rating().votes_formatted.as_deref()
+            ),
+            (5, Some("7.4"), Some("5"))
+        );
+        p.rating_saved(serde_json::from_value(json!({"average": 7.4, "votes": 5, "user": 5})).unwrap());
+        assert_eq!(p.rating().votes_formatted.as_deref(), Some("5"));
+        // Снять.
+        assert!(p.rate(0));
+        assert_eq!(
+            (
+                p.rating().votes,
+                p.rating().user,
+                p.rating().average_formatted.as_deref()
+            ),
+            (4, 0, Some("8.0"))
+        );
+        p.rating_failed();
+        assert_eq!(p.rating().user, 5);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn bookmark(item_id: u64, progress: &str) -> Bookmark {

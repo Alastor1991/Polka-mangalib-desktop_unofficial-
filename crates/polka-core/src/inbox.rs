@@ -25,6 +25,8 @@ use libsocial::{Client, Page};
 use tokio::sync::{Notify, broadcast};
 use tokio::time::Instant;
 
+use crate::paging::{Listing, Ticket};
+
 /// Пауза между опросами, пока окно на виду.
 const FOREGROUND: Duration = Duration::from_secs(120);
 /// Пауза между опросами, пока окно свёрнуто или закрыто в трей.
@@ -414,71 +416,6 @@ fn note_error(state: &Mutex<State>, e: &libsocial::Error) {
     }
 }
 
-/// Метка запроса списка: по ней `apply` узнаёт устаревший ответ.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ticket {
-    generation: u64,
-}
-
-/// Общее у списков: следующая страница, запрос в пути, поколение.
-#[derive(Debug, Clone)]
-struct Paging {
-    next_page: Option<u32>,
-    loading: bool,
-    generation: u64,
-}
-
-impl Paging {
-    fn new() -> Paging {
-        Paging {
-            next_page: Some(1),
-            loading: false,
-            generation: 0,
-        }
-    }
-
-    fn reset(&mut self) {
-        self.generation += 1;
-        self.next_page = Some(1);
-        self.loading = false;
-    }
-
-    /// Номер следующей страницы, если она есть и прежний запрос вернулся.
-    fn start(&mut self) -> Option<(Ticket, u32)> {
-        if self.loading {
-            return None;
-        }
-        let page = self.next_page?;
-        self.loading = true;
-        Some((
-            Ticket {
-                generation: self.generation,
-            },
-            page,
-        ))
-    }
-
-    /// Ответ свежий: принимаем его и сдвигаем страницу. Устаревший – `false`.
-    fn finish(&mut self, ticket: Ticket, ok_has_next: Option<bool>) -> bool {
-        if ticket.generation != self.generation {
-            return false;
-        }
-        self.loading = false;
-        if let Some(has_next) = ok_has_next {
-            self.next_page = match self.next_page {
-                Some(current) if has_next => Some(current + 1),
-                _ => None,
-            };
-        }
-        true
-    }
-
-    /// Первая страница уже пришла.
-    fn started(&self) -> bool {
-        self.next_page != Some(1)
-    }
-}
-
 /// Запрос страницы уведомлений. Выполняет его оболочка через `run`.
 #[derive(Debug, Clone)]
 pub struct NotificationsRequest {
@@ -511,22 +448,18 @@ pub struct NotificationRow<'a> {
 #[derive(Debug, Clone)]
 pub struct NotificationList {
     query: NotificationsQuery,
-    items: Vec<Notification>,
-    seen: HashSet<u64>,
+    list: Listing<Notification>,
     /// Отмеченные прочитанными здесь. Сервер прочитанность в записи не присылает,
     /// её знает только фильтр, по которому запись пришла.
     read: HashSet<u64>,
-    paging: Paging,
 }
 
 impl NotificationList {
     pub fn new(query: NotificationsQuery) -> NotificationList {
         NotificationList {
             query,
-            items: Vec::new(),
-            seen: HashSet::new(),
+            list: Listing::new(),
             read: HashSet::new(),
-            paging: Paging::new(),
         }
     }
 
@@ -541,28 +474,26 @@ impl NotificationList {
     }
 
     pub fn reload(&mut self) {
-        self.paging.reset();
-        self.items.clear();
-        self.seen.clear();
+        self.list.reset();
         self.read.clear();
     }
 
     pub fn items(&self) -> &[Notification] {
-        &self.items
+        self.list.items()
     }
 
     pub fn has_next(&self) -> bool {
-        self.paging.next_page.is_some()
+        self.list.has_next()
     }
 
     pub fn is_loading(&self) -> bool {
-        self.paging.loading
+        self.list.is_loading()
     }
 
     /// Следующая страница, если она есть и предыдущий запрос уже вернулся. После
     /// ошибки просто зовите снова: страница та же.
     pub fn next_request(&mut self) -> Option<NotificationsRequest> {
-        let (ticket, page) = self.paging.start()?;
+        let (ticket, page) = self.list.start()?;
         Some(NotificationsRequest {
             ticket,
             query: NotificationsQuery {
@@ -575,17 +506,7 @@ impl NotificationList {
     /// Ответ на запрос. Отдаёт записи, которые добавились в конец. Ответ на
     /// устаревший запрос не меняет ничего.
     pub fn apply<E>(&mut self, ticket: Ticket, result: Result<Page<Notification>, E>) -> Result<&[Notification], E> {
-        let has_next = result.as_ref().ok().map(|p| p.has_next);
-        if !self.paging.finish(ticket, has_next) {
-            return Ok(&[]);
-        }
-        let start = self.items.len();
-        for n in result?.items {
-            if self.seen.insert(n.id) {
-                self.items.push(n);
-            }
-        }
-        Ok(&self.items[start..])
+        self.list.apply(ticket, result, |n| n.id)
     }
 
     /// Не прочитано ли уведомление, насколько это известно списку.
@@ -601,7 +522,7 @@ impl NotificationList {
     }
 
     pub fn rows(&self) -> Vec<NotificationRow<'_>> {
-        self.items
+        self.items()
             .iter()
             .map(|n| NotificationRow {
                 notification: n,
@@ -617,7 +538,7 @@ impl NotificationList {
     /// `Inbox::note_read`. Если прочитанность не была известна, после ответа зовите
     /// `Inbox::refresh`. При ошибке – `unmark_read`.
     pub fn mark_read(&mut self, id: u64) -> Option<Notification> {
-        let n = self.items.iter().find(|n| n.id == id)?;
+        let n = self.list.find(|n| n.id == id)?;
         let was = self.is_unread(n);
         let n = n.clone();
         self.read.insert(id);
@@ -631,14 +552,13 @@ impl NotificationList {
 
     /// Все загруженные записи прочитаны (после `mark_notifications_read`).
     pub fn mark_all_read(&mut self) {
-        self.read.extend(self.items.iter().map(|n| n.id));
+        self.read.extend(self.list.items().iter().map(|n| n.id));
     }
 
     /// Убирает удалённую запись.
     pub fn remove(&mut self, id: u64) -> Option<Notification> {
-        let at = self.items.iter().position(|n| n.id == id)?;
         self.read.remove(&id);
-        Some(self.items.remove(at))
+        self.list.remove(|n| n.id == id)
     }
 }
 
@@ -666,8 +586,7 @@ impl DialogsRequest {
 pub struct Dialogs {
     archived: bool,
     text: String,
-    items: Vec<MessageThread>,
-    paging: Paging,
+    list: Listing<MessageThread>,
 }
 
 impl Dialogs {
@@ -675,8 +594,7 @@ impl Dialogs {
         Dialogs {
             archived,
             text: String::new(),
-            items: Vec::new(),
-            paging: Paging::new(),
+            list: Listing::new(),
         }
     }
 
@@ -705,24 +623,23 @@ impl Dialogs {
     }
 
     pub fn reload(&mut self) {
-        self.paging.reset();
-        self.items.clear();
+        self.list.reset();
     }
 
     pub fn items(&self) -> &[MessageThread] {
-        &self.items
+        self.list.items()
     }
 
     pub fn has_next(&self) -> bool {
-        self.paging.next_page.is_some()
+        self.list.has_next()
     }
 
     pub fn is_loading(&self) -> bool {
-        self.paging.loading
+        self.list.is_loading()
     }
 
     pub fn next_request(&mut self) -> Option<DialogsRequest> {
-        let (ticket, page) = self.paging.start()?;
+        let (ticket, page) = self.list.start()?;
         Some(DialogsRequest {
             ticket,
             archived: self.archived,
@@ -734,34 +651,22 @@ impl Dialogs {
     /// Ответ на запрос. Отдаёт диалоги, которые добавились в конец. Диалог, который
     /// уже есть в списке (его подняло наверх новое сообщение), не повторяется.
     pub fn apply<E>(&mut self, ticket: Ticket, result: Result<Page<MessageThread>, E>) -> Result<&[MessageThread], E> {
-        let has_next = result.as_ref().ok().map(|p| p.has_next);
-        if !self.paging.finish(ticket, has_next) {
-            return Ok(&[]);
-        }
-        let start = self.items.len();
-        for t in result?.items {
-            if !self.items.iter().any(|x| x.id == t.id) {
-                self.items.push(t);
-            }
-        }
-        Ok(&self.items[start..])
+        self.list.apply(ticket, result, |t| t.id)
     }
 
     /// Свежая первая страница из опроса (`Inbox::threads`). Её диалоги встают наверх
     /// в порядке сервера, остальные сохраняют свой. Архив и поиск она не трогает,
     /// как и список, у которого первая страница ещё не пришла.
     pub fn merge_latest(&mut self, latest: &[MessageThread]) {
-        if self.archived || !self.text.is_empty() || !self.paging.started() {
+        if self.archived || !self.text.is_empty() || !self.list.started() {
             return;
         }
-        let ids: HashSet<u64> = latest.iter().map(|t| t.id).collect();
-        self.items.retain(|t| !ids.contains(&t.id));
-        self.items.splice(0..0, latest.iter().cloned());
+        self.list.put_front(latest.iter().cloned(), |t| t.id);
     }
 
     /// Диалог открыли: сервер обнулил его непрочитанное, когда отдал сообщения.
     pub fn mark_read(&mut self, thread_id: u64) {
-        if let Some(t) = self.items.iter_mut().find(|t| t.id == thread_id) {
+        if let Some(t) = self.list.find_mut(|t| t.id == thread_id) {
             t.read_info.auth.unread_count = 0;
         }
     }
