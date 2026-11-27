@@ -27,5 +27,6 @@ pub mod shelf;
 pub mod sync;
 pub mod title;
 pub mod titles;
+pub mod trade;
 
 pub use context::Core;
