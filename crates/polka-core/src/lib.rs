@@ -15,6 +15,7 @@ pub mod inbox;
 pub mod library;
 pub mod paging;
 pub mod player;
+pub mod profile;
 pub mod reader;
 pub mod secrets;
 pub mod session;
