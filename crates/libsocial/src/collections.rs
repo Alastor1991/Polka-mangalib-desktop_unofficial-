@@ -348,8 +348,10 @@ pub struct CollectionDraft {
     /// Тип меняется только у пустой подборки.
     pub kind: CollectionKind,
     pub name: String,
-    /// Короче двух символов уходит как `null`, как у сайта.
-    pub description: Option<Doc>,
+    /// При правке текста оболочка строит документ через [`Doc::to_prosemirror`].
+    /// При правке других полей отправляет исходный документ с сервера, чтобы сохранить картинки.
+    /// Если в описании меньше двух символов текста, сайт ожидает `null`.
+    pub description: Option<Value>,
     /// Картинки из описания, как их вернула загрузка.
     pub attachments: Vec<Value>,
     pub interactive: bool,
@@ -380,10 +382,10 @@ impl CollectionDraft {
         if self.name.trim().is_empty() {
             return Err(Error::Other("у подборки нет названия".into()));
         }
-        let description = match &self.description {
-            Some(d) if d.plain_text().trim().chars().count() >= 2 => d.to_prosemirror(),
-            _ => Value::Null,
-        };
+        let description = self
+            .description
+            .as_ref()
+            .filter(|v| Doc::from_prosemirror(v).plain_text().trim().chars().count() >= 2);
         let blocks: Vec<Value> = self
             .blocks
             .iter()
@@ -518,7 +520,7 @@ mod tests {
     #[test]
     fn draft_body_numbers_items_and_nulls_short_description() {
         let mut d = CollectionDraft::new(CollectionKind::Titles, " Подборка ");
-        d.description = Some(Doc::from_plain("я"));
+        d.description = Some(Doc::from_plain("я").to_prosemirror());
         let mut block = DraftBlock::new("Блок");
         for id in [7965, 123] {
             block.items.push(DraftItem {
@@ -533,6 +535,17 @@ mod tests {
         assert!(body["description"].is_null());
         assert_eq!(body["blocks"][0]["items"][1]["order"], 2);
         assert!(CollectionDraft::new(CollectionKind::Titles, "  ").to_body().is_err());
+    }
+
+    #[test]
+    fn draft_body_preserves_description_image() {
+        let description = json!({"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "ёж"}]},
+            {"type": "image", "attrs": {"src": "/cover.jpg"}}
+        ]});
+        let mut draft = CollectionDraft::new(CollectionKind::Titles, "Моя");
+        draft.description = Some(description.clone());
+        assert_eq!(draft.to_body().unwrap()["description"], description);
     }
 
     #[test]

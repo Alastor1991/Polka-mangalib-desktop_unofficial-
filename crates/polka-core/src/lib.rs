@@ -5,6 +5,7 @@
 
 pub mod bookmarks;
 pub mod catalog;
+pub mod collections;
 pub mod comments;
 pub mod config;
 pub mod contacts;

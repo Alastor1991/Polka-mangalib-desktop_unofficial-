@@ -238,8 +238,8 @@ pub fn toggle_vote(v: &mut Votes, vote: Vote) -> Votes {
     } else {
         v.user = Some(vote);
         match vote {
-            Vote::Up => v.up += 1,
-            Vote::Down => v.down += 1,
+            Vote::Up => v.up = v.up.saturating_add(1),
+            Vote::Down => v.down = v.down.saturating_add(1),
         }
     }
     before

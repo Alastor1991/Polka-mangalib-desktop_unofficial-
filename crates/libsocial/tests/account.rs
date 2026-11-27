@@ -728,9 +728,10 @@ async fn one_collection_with_blocks() {
 async fn collection_writes() {
     let server = MockServer::start().await;
     let saved = ResponseTemplate::new(200).set_body_json(json!({"data": {"id": 555}}));
+    let description = libsocial::rich::Doc::from_plain("Описание").to_prosemirror();
     let body = json!({
         "type": "titles", "name": "Моя", "interactive": false, "private": false, "spoiler": true, "adult": false,
-        "description": null, "attachments": [],
+        "description": description, "attachments": [],
         "blocks": [{"uuid": "u-1", "name": "Блок", "items": [
             {"item_id": 7965, "item_type": "manga", "comment": "да", "order": 1}]}]
     });
@@ -752,6 +753,7 @@ async fn collection_writes() {
     expect_write(&server, "POST", "collection/555/vote", json!({"vote": 1})).await;
     let c = client(&server);
     let mut draft = CollectionDraft::new(CollectionKind::Titles, "Моя");
+    draft.description = Some(description);
     draft.spoiler = true;
     draft.blocks.push(DraftBlock {
         uuid: "u-1".into(),
