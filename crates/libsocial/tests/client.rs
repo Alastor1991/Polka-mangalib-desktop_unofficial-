@@ -9,13 +9,16 @@ use serde_json::json;
 use wiremock::matchers::{body_json, body_partial_json, header, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn client(mirrors: &[&MockServer]) -> Client {
-    let config = ClientConfig {
+fn config(mirrors: &[&MockServer]) -> ClientConfig {
+    ClientConfig {
         api_mirrors: mirrors.iter().map(|m| format!("{}/api", m.uri())).collect(),
         api_interval: Duration::ZERO,
         ..Default::default()
-    };
-    Client::new(config).unwrap()
+    }
+}
+
+fn client(mirrors: &[&MockServer]) -> Client {
+    Client::new(config(mirrors)).unwrap()
 }
 
 fn token(access: &str) -> Token {
@@ -141,6 +144,176 @@ async fn gateway_recovers_after_retry() {
 
     let c = client(&[&s]);
     assert_eq!(c.me().await.unwrap().id, 7);
+}
+
+fn chapter_like() -> wiremock::MockBuilder {
+    Mock::given(method("POST")).and(path("/api/chapters/1/like"))
+}
+
+#[tokio::test]
+async fn post_gateway_returns_service_down_without_replay() {
+    let first = MockServer::start().await;
+    let second = MockServer::start().await;
+    chapter_like().respond_with(html(502)).expect(1).mount(&first).await;
+    chapter_like()
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&second)
+        .await;
+
+    let c = client(&[&first, &second]);
+    assert!(matches!(c.like_chapter(1).await, Err(Error::ServiceDown { status }) if status.as_u16() == 502));
+    assert_eq!(c.api_base(), format!("{}/api", first.uri()));
+}
+
+#[tokio::test]
+async fn post_gateway_keeps_another_calls_mirror_switch() {
+    let first = MockServer::start().await;
+    let second = MockServer::start().await;
+    let c = client(&[&first, &second]);
+    let other = c.clone();
+    let next = format!("{}/api", second.uri());
+    chapter_like()
+        .respond_with(move |_: &wiremock::Request| {
+            // Другой вызов успел выбрать второе зеркало до ответа первого.
+            other.prefer_api(&next);
+            html(403)
+        })
+        .expect(1)
+        .mount(&first)
+        .await;
+    chapter_like().respond_with(html(502)).expect(1).mount(&second).await;
+
+    assert!(matches!(c.like_chapter(1).await, Err(Error::ServiceDown { .. })));
+    assert_eq!(c.api_base(), format!("{}/api", second.uri()));
+}
+
+#[tokio::test]
+async fn post_gateway_restores_own_switch_only_while_still_active() {
+    for concurrent_switch in [false, true] {
+        let first = MockServer::start().await;
+        let second = MockServer::start().await;
+        let third = MockServer::start().await;
+        let c = client(&[&first, &second, &third]);
+        let other = c.clone();
+        let next = format!("{}/api", third.uri());
+        chapter_like().respond_with(html(403)).expect(1).mount(&first).await;
+        chapter_like()
+            .respond_with(move |_: &wiremock::Request| {
+                if concurrent_switch {
+                    other.prefer_api(&next);
+                }
+                html(502)
+            })
+            .expect(1)
+            .mount(&second)
+            .await;
+
+        assert!(matches!(c.like_chapter(1).await, Err(Error::ServiceDown { .. })));
+        let expected = if concurrent_switch { &third } else { &first };
+        assert_eq!(c.api_base(), format!("{}/api", expected.uri()));
+    }
+}
+
+#[tokio::test]
+async fn get_switches_mirror_on_gateway() {
+    let first = MockServer::start().await;
+    let second = MockServer::start().await;
+    Mock::given(path("/api/auth/me"))
+        .respond_with(html(502))
+        .expect(1)
+        .mount(&first)
+        .await;
+    Mock::given(path("/api/auth/me"))
+        .respond_with(me_ok())
+        .expect(1)
+        .mount(&second)
+        .await;
+
+    let c = client(&[&first, &second]);
+    assert_eq!(c.me().await.unwrap().id, 7);
+    assert_eq!(c.api_base(), format!("{}/api", second.uri()));
+}
+
+#[tokio::test]
+async fn post_timeout_returns_without_replay() {
+    let first = MockServer::start().await;
+    let second = MockServer::start().await;
+    for server in [&first, &second] {
+        chapter_like()
+            .respond_with(ResponseTemplate::new(204).set_delay(Duration::from_secs(2)))
+            .mount(server)
+            .await;
+    }
+
+    let c = Client::new_with_timeout(config(&[&first, &second]), Duration::from_millis(100)).unwrap();
+    assert!(matches!(c.like_chapter(1).await, Err(Error::Network(e)) if e.is_timeout()));
+    let requests = first.received_requests().await.unwrap().len() + second.received_requests().await.unwrap().len();
+    assert!(requests <= 1, "получено запросов: {requests}");
+}
+
+#[tokio::test]
+async fn post_switches_mirror_on_block_page() {
+    let blocked = MockServer::start().await;
+    let good = MockServer::start().await;
+    chapter_like().respond_with(html(200)).expect(1).mount(&blocked).await;
+    chapter_like()
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&good)
+        .await;
+
+    let c = client(&[&blocked, &good]);
+    c.like_chapter(1).await.unwrap();
+    assert_eq!(c.api_base(), format!("{}/api", good.uri()));
+}
+
+#[tokio::test]
+async fn post_retries_429() {
+    let s = MockServer::start().await;
+    chapter_like()
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "0"))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&s)
+        .await;
+    chapter_like()
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&s)
+        .await;
+
+    client(&[&s]).like_chapter(1).await.unwrap();
+}
+
+#[tokio::test]
+async fn post_refreshes_token_on_401() {
+    let s = MockServer::start().await;
+    chapter_like()
+        .and(header("Authorization", "Bearer old"))
+        .respond_with(ResponseTemplate::new(401))
+        .expect(1)
+        .mount(&s)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/auth/oauth/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "token_type": "Bearer", "expires_in": 3600,
+            "access_token": "new", "refresh_token": "refresh-2"
+        })))
+        .expect(1)
+        .mount(&s)
+        .await;
+    chapter_like()
+        .and(header("Authorization", "Bearer new"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&s)
+        .await;
+
+    let c = client(&[&s]);
+    c.set_token(Some(token("old"))).await;
+    c.like_chapter(1).await.unwrap();
 }
 
 #[tokio::test]

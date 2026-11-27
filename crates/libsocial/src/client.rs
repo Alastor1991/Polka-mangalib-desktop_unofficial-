@@ -151,8 +151,14 @@ pub(crate) enum Auth {
 
 impl Client {
     pub fn new(config: ClientConfig) -> Result<Client> {
+        Self::new_with_timeout(config, Duration::from_secs(60))
+    }
+
+    /// Клиент со своим общим таймаутом запроса вместо 60 секунд. Нужен тестам
+    /// таймаута, чтобы они не ждали минуту.
+    pub fn new_with_timeout(config: ClientConfig, timeout: Duration) -> Result<Client> {
         Ok(Client {
-            http: http_builder(&config)?.timeout(Duration::from_secs(60)).build()?,
+            http: http_builder(&config)?.timeout(timeout).build()?,
             socket_http: Arc::new(OnceLock::new()),
             api_mirrors: Arc::new(mirrors::or_default(&config.api_mirrors, mirrors::API)),
             auth_mirrors: Arc::new(mirrors::or_default(&config.auth_mirrors, mirrors::AUTH)),
@@ -407,11 +413,16 @@ impl Client {
         let mut refreshed = false;
         let mut attempt = 0;
         let mut mirrors_tried = 1;
+        let mut switched_to = None;
         loop {
             if let Some(left) = self.cooldown_remaining() {
                 return Err(Error::RateLimited { retry_after: left });
             }
             self.throttle().await;
+            // Пока запрос ждал очереди, соседний мог получить длинный Retry-After.
+            if let Some(left) = self.cooldown_remaining() {
+                return Err(Error::RateLimited { retry_after: left });
+            }
             let idx = self.active_api.load(Ordering::Relaxed) % mirrors;
             let base = &self.api_mirrors[idx];
             let token = match auth {
@@ -423,14 +434,36 @@ impl Client {
                 request = request.header(AUTHORIZATION, token.header_value());
             }
 
-            let outcome = request.send().await;
+            let request = request.build()?;
+            let user_write =
+                auth == Auth::User && matches!(*request.method(), reqwest::Method::POST | reqwest::Method::PATCH);
+            let outcome = self.http.execute(request).await;
+            // После таймаута, обрыва уже установленного соединения или 5xx сервер мог
+            // выполнить POST или PATCH. Повтор, даже на другом зеркале, отправил бы
+            // запись второй раз, а переключатель (голос, избранное) вернул бы назад.
+            if user_write {
+                match outcome {
+                    Err(e) if !e.is_connect() => return Err(e.into()),
+                    Ok(r) if r.status().is_server_error() => {
+                        if is_gateway(r.status()) && switched_to == Some(idx) {
+                            // Откатываем только свою смену зеркала: соседний запрос
+                            // мог уже выбрать рабочее, пока мы ждали ответа шлюза.
+                            let _ = self
+                                .active_api
+                                .compare_exchange(idx, start, Ordering::Relaxed, Ordering::Relaxed);
+                        }
+                        return Err(status_error(r).await);
+                    }
+                    _ => {}
+                }
+            }
             let mirror_down = match &outcome {
                 Ok(r) => is_mirror_block(r),
                 Err(e) => e.is_connect() || (auth == Auth::User && e.is_timeout()),
             };
             if mirror_down && mirrors_tried < mirrors {
                 // Зеркало закрыто для этой сети или не отвечает: следующее, без паузы.
-                self.switch_mirror(idx);
+                switched_to = self.switch_mirror(idx);
                 mirrors_tried += 1;
                 continue;
             }
@@ -501,11 +534,12 @@ impl Client {
     }
 
     /// Переключает на следующее зеркало, если соседний запрос ещё не переключил.
-    fn switch_mirror(&self, from: usize) {
+    fn switch_mirror(&self, from: usize) -> Option<usize> {
         let next = (from + 1) % self.api_mirrors.len();
-        let _ = self
-            .active_api
-            .compare_exchange(from, next, Ordering::Relaxed, Ordering::Relaxed);
+        self.active_api
+            .compare_exchange(from, next, Ordering::Relaxed, Ordering::Relaxed)
+            .ok()
+            .map(|_| next)
     }
 
     /// Обновляет токен один раз на всех, даже если 401 словили несколько запросов сразу.
@@ -759,5 +793,24 @@ impl Client {
     /// Сырой GET к API для отладки и снятия фикстур.
     pub async fn raw_get(&self, site: Site, path: &str, query: &[(String, String)]) -> Result<serde_json::Value> {
         self.get_json(site, path, query).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Без сети: очередь и пауза внутри клиента, мок-сервер не нужен.
+    #[tokio::test]
+    async fn queued_request_observes_new_cooldown() {
+        let c = Client::new(ClientConfig::default()).unwrap();
+        let queue = c.limiter.lock().await;
+        let request = c.send_api(Auth::User, |_, _| panic!("во время паузы запрос не должен уйти"));
+        tokio::pin!(request);
+        // Замок держит запрос в очереди уже после первой проверки паузы.
+        assert!(futures_util::poll!(&mut request).is_pending());
+        c.start_cooldown(Duration::from_secs(600));
+        drop(queue);
+        assert!(matches!(request.await, Err(Error::RateLimited { .. })));
     }
 }
