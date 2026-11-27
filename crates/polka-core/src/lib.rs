@@ -6,6 +6,7 @@
 pub mod catalog;
 pub mod comments;
 pub mod config;
+pub mod contacts;
 mod context;
 pub mod db;
 pub mod downloads;
