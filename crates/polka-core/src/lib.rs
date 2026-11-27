@@ -3,6 +3,7 @@
 //! Интерфейс (сейчас iced, дальше Slint) только показывает данные ядра и передаёт
 //! ему действия.
 
+pub mod bookmarks;
 pub mod catalog;
 pub mod comments;
 pub mod config;
