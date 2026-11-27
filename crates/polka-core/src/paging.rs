@@ -409,6 +409,15 @@ impl<A> Busy<A> {
         self.end_if(ticket, id, |_| true)
     }
 
+    /// Находит и завершает действие по метке, чтобы оболочке не пришлось возвращать id записи.
+    pub(crate) fn end_ticket(&mut self, ticket: Ticket) -> Option<(u64, A)> {
+        let id = self
+            .0
+            .iter()
+            .find_map(|(&id, (pending, _))| (*pending == ticket).then_some(id))?;
+        self.end(ticket, id).map(|action| (id, action))
+    }
+
     /// Завершает действие над записью, если метка его и оно подходит под условие.
     /// Ответ на чужое действие оставляет запись занятой своим.
     pub(crate) fn end_if(&mut self, ticket: Ticket, id: u64, matches_action: impl FnOnce(&A) -> bool) -> Option<A> {
@@ -467,6 +476,18 @@ mod tests {
         page.items = ids.to_vec();
         page.has_next = has_next;
         page
+    }
+
+    #[test]
+    fn busy_ends_only_the_entry_with_the_matching_ticket() {
+        let mut busy = Busy::new();
+        let a = busy.begin(6, true).unwrap();
+        let b = busy.begin(7, false).unwrap();
+        assert_eq!(busy.end_ticket(Ticket::new()), None);
+        assert_eq!(busy.end_ticket(b), Some((7, false)));
+        assert!(!busy.contains(7));
+        assert_eq!(busy.end_ticket(a), Some((6, true)));
+        assert!(!busy.contains(6));
     }
 
     #[test]

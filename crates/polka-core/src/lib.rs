@@ -4,6 +4,7 @@
 //! ему действия.
 
 pub mod bookmarks;
+pub mod cards;
 pub mod catalog;
 pub mod collections;
 pub mod comments;
