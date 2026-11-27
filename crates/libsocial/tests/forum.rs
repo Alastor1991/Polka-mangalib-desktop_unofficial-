@@ -212,7 +212,16 @@ async fn sticky_only_where_site_asks() {
     assert!(sticky[0].body.is_null() && sticky[0].body_doc().blocks.is_empty());
 
     // Свои темы, подписки и список тайтла: сайт закреплённых не спрашивает.
+    // Поиск и темы одного автора сервер к закреплённым не применяет.
     for query in [
+        DiscussionQuery {
+            title: "ёж".into(),
+            ..Default::default()
+        },
+        DiscussionQuery {
+            user_id: Some(9),
+            ..Default::default()
+        },
         DiscussionQuery {
             section: ForumSection::Mine,
             ..Default::default()

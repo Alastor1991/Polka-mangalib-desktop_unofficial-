@@ -456,9 +456,11 @@ impl Client {
 
     /// Закреплённые темы над списком. Учитывается только раздел запроса. Для своих
     /// тем, фильтров подписок и списка тайтла сайт закреплённых не спрашивает, и
-    /// клиент тогда отдаёт пустой список без запроса.
+    /// клиент тогда отдаёт пустой список без запроса. Поиск по названию и темы
+    /// одного пользователя сервер к закреплённым не применяет, поэтому при них
+    /// закреплённые чужих авторов и с другими названиями тоже не показываются.
     pub async fn sticky_discussions(&self, query: &DiscussionQuery) -> Result<Vec<Discussion>> {
-        if query.source.is_some() || query.needs_login() {
+        if query.source.is_some() || query.needs_login() || !query.title.trim().is_empty() || query.user_id.is_some() {
             return Ok(Vec::new());
         }
         let params = [
