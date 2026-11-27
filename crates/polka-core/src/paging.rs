@@ -7,7 +7,7 @@
 //! раздел, пока грузилось) выбрасывается, запись, которую сервер прислал на двух
 //! страницах, в списке одна.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::fmt::Display;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -375,6 +375,86 @@ impl<T> Section<T> {
             SectionState::Failed(e) => Some(e),
             _ => None,
         }
+    }
+}
+
+/// Записи, над которыми идёт действие. Второе действие над той же записью не
+/// начинается, пока первое не вернулось.
+#[derive(Debug)]
+pub(crate) struct Busy<A>(HashMap<u64, (Ticket, A)>);
+
+impl<A> Clone for Busy<A> {
+    fn clone(&self) -> Self {
+        // Ответы на действия оригинала в копию не придут.
+        Self::new()
+    }
+}
+
+impl<A> Busy<A> {
+    pub(crate) fn new() -> Self {
+        Self(HashMap::new())
+    }
+
+    pub(crate) fn begin(&mut self, id: u64, action: A) -> Option<Ticket> {
+        if let Entry::Vacant(entry) = self.0.entry(id) {
+            let ticket = Ticket::new();
+            entry.insert((ticket, action));
+            Some(ticket)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn end(&mut self, ticket: Ticket, id: u64) -> Option<A> {
+        self.end_if(ticket, id, |_| true)
+    }
+
+    /// Завершает действие над записью, если метка его и оно подходит под условие.
+    /// Ответ на чужое действие оставляет запись занятой своим.
+    pub(crate) fn end_if(&mut self, ticket: Ticket, id: u64, matches_action: impl FnOnce(&A) -> bool) -> Option<A> {
+        if let Entry::Occupied(entry) = self.0.entry(id)
+            && entry.get().0 == ticket
+            && matches_action(&entry.get().1)
+        {
+            return Some(entry.remove().1);
+        }
+        None
+    }
+
+    pub(crate) fn contains(&self, id: u64) -> bool {
+        self.0.contains_key(&id)
+    }
+}
+
+/// Одно действие в пути и его метка. Копия экрана ничего не ждёт: ответ на
+/// запрос оригинала ей не подходит.
+#[derive(Debug)]
+pub(crate) struct Pending<T>(pub(crate) Option<(Ticket, T)>);
+
+impl<T> Clone for Pending<T> {
+    fn clone(&self) -> Self {
+        Self(None)
+    }
+}
+
+impl<T> Pending<T> {
+    pub(crate) fn start(&mut self, value: T) -> Option<Ticket> {
+        if self.0.is_some() {
+            return None;
+        }
+        let ticket = Ticket::new();
+        self.0 = Some((ticket, value));
+        Some(ticket)
+    }
+
+    pub(crate) fn finish(&mut self, ticket: Ticket) -> Option<T> {
+        self.0
+            .take_if(|(pending, _)| *pending == ticket)
+            .map(|(_, value)| value)
+    }
+
+    pub(crate) fn is_busy(&self) -> bool {
+        self.0.is_some()
     }
 }
 

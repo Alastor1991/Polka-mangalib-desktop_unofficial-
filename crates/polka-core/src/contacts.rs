@@ -11,7 +11,7 @@
 //! меняет, а ответ со своей всегда завершает действие: другого ответа на этот
 //! запрос не будет, и без этого экран остался бы занятым навсегда.
 
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::HashSet;
 
 use libsocial::social::{
     FriendList, Friendship, FriendshipAction, IgnoreEntry, IgnoreSource, MESSAGE_MAX_CHARS, MessageThread,
@@ -19,59 +19,11 @@ use libsocial::social::{
 };
 use libsocial::{Client, Page};
 
-use crate::paging::{Listing, Ticket};
+use crate::paging::{Busy, Listing, Ticket};
 
 /// Ключ записи дружбы: id записи, у пустой – id пользователя.
 fn friendship_key(f: &Friendship) -> u64 {
     f.id.or(f.user.as_ref().map(|u| u.id)).unwrap_or(0)
-}
-
-/// Записи, над которыми идёт действие. Второе действие над той же записью не
-/// начинается, пока первое не вернулось.
-#[derive(Debug)]
-struct Busy<A>(HashMap<u64, (Ticket, A)>);
-
-impl<A> Clone for Busy<A> {
-    fn clone(&self) -> Self {
-        // Ответы на действия оригинала в копию не придут.
-        Self::new()
-    }
-}
-
-impl<A> Busy<A> {
-    fn new() -> Self {
-        Self(HashMap::new())
-    }
-
-    fn begin(&mut self, id: u64, action: A) -> Option<Ticket> {
-        if let Entry::Vacant(entry) = self.0.entry(id) {
-            let ticket = Ticket::new();
-            entry.insert((ticket, action));
-            Some(ticket)
-        } else {
-            None
-        }
-    }
-
-    fn end(&mut self, ticket: Ticket, id: u64) -> Option<A> {
-        self.end_if(ticket, id, |_| true)
-    }
-
-    /// Завершает действие над записью, если метка его и оно подходит под условие.
-    /// Ответ на чужое действие оставляет запись занятой своим.
-    fn end_if(&mut self, ticket: Ticket, id: u64, matches_action: impl FnOnce(&A) -> bool) -> Option<A> {
-        if let Entry::Occupied(entry) = self.0.entry(id)
-            && entry.get().0 == ticket
-            && matches_action(&entry.get().1)
-        {
-            return Some(entry.remove().1);
-        }
-        None
-    }
-
-    fn contains(&self, id: u64) -> bool {
-        self.0.contains_key(&id)
-    }
 }
 
 // ---------- друзья ----------

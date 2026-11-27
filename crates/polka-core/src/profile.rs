@@ -21,39 +21,7 @@ use libsocial::users::{
 use libsocial::{Client, Page, Site};
 use serde::Serialize;
 
-use crate::paging::{Listing, Section, Ticket};
-
-/// Одно действие в пути и его метка. Копия экрана ничего не ждёт: ответ на
-/// запрос оригинала ей не подходит.
-#[derive(Debug)]
-struct Pending<T>(Option<(Ticket, T)>);
-
-impl<T> Clone for Pending<T> {
-    fn clone(&self) -> Self {
-        Self(None)
-    }
-}
-
-impl<T> Pending<T> {
-    fn start(&mut self, value: T) -> Option<Ticket> {
-        if self.0.is_some() {
-            return None;
-        }
-        let ticket = Ticket::new();
-        self.0 = Some((ticket, value));
-        Some(ticket)
-    }
-
-    fn finish(&mut self, ticket: Ticket) -> Option<T> {
-        self.0
-            .take_if(|(pending, _)| *pending == ticket)
-            .map(|(_, value)| value)
-    }
-
-    fn is_busy(&self) -> bool {
-        self.0.is_some()
-    }
-}
+use crate::paging::{Listing, Pending, Section, Ticket};
 
 /// Профиль одного пользователя. Запросы разделов: `Client::user_profile` с полями
 /// `ProfileInfo::FIELDS`, `user_stats` по `stats_site`, `user_view_statistics`,
