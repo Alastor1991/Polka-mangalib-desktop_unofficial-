@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use url::Url;
 
-use crate::client::{Auth, Client, join_url, status_error};
+use crate::client::{Auth, Client, join_url};
 use crate::error::{Error, Result};
 use crate::mirrors;
 use crate::models::Me;
@@ -300,33 +300,31 @@ impl Client {
 
     async fn token_request(&self, body: &serde_json::Value, client_id: &str) -> Result<Token> {
         // Без Authorization: старый токен тут не нужен и может мешать.
-        // Отказ (400, 401) превращается в Error::Auth, временные сбои остаются как есть,
-        // чтобы из-за упавшего шлюза не стереть рабочий вход.
-        let response = match self
+        let response = self
             .send_api(Auth::TokenEndpoint, |http, base| {
                 http.post(join_url(base, "auth/oauth/token"))
                     .headers(Client::site_headers(Site::MangaLib))
                     .json(body)
             })
             .await
-        {
-            Ok(r) => r,
-            Err(Error::Http { status, body }) if status == reqwest::StatusCode::BAD_REQUEST => {
-                return Err(Error::Auth(format!("сервер отказал в токене: {body}")));
-            }
-            Err(Error::Unauthorized) => return Err(Error::Auth("сервер отказал в токене".into())),
-            Err(e) => return Err(e),
-        };
-        if !response.status().is_success() {
-            return Err(status_error(response).await);
-        }
+            .map_err(|error| match error {
+                Error::Unauthorized => Error::Auth("сервер отказал в токене".into()),
+                // Ответ OAuth может содержать токен. Статус нужен, чтобы при временном
+                // сбое сохранить вход и повторить обновление позже.
+                Error::Http { status, .. } | Error::Rejected { status, .. } => match status.as_u16() {
+                    400 | 401 => Error::Auth("сервер отказал в токене".into()),
+                    _ => Error::Http {
+                        status,
+                        body: String::new(),
+                    },
+                },
+                other => other,
+            })?;
         let bytes = response.bytes().await?;
         let parsed: TokenResponse = serde_json::from_slice(&bytes)
             .or_else(|_| serde_json::from_slice::<crate::models::Data<TokenResponse>>(&bytes).map(|d| d.data))
-            .map_err(|source| Error::Decode {
-                context: "токен".into(),
-                source,
-            })?;
+            // Ошибка разбора тоже может процитировать значение из ответа.
+            .map_err(|_| Error::Other("не удалось разобрать ответ с токеном".into()))?;
         Ok(parsed.into_token(client_id))
     }
 }

@@ -315,7 +315,7 @@ pub struct CollectionEditor {
 }
 
 impl CollectionEditor {
-    /// Первую форму можно отправить даже без дальнейших правок.
+    /// Новая подборка ещё не сохранена, даже если название уже задано.
     pub fn new(kind: CollectionKind, name: impl Into<String>) -> Self {
         let draft = CollectionDraft::new(kind, name);
         Self {
@@ -328,16 +328,16 @@ impl CollectionEditor {
         }
     }
 
-    /// Признак приватности в модели чтения отсутствует, его задаёт оболочка.
+    /// Берём приватность из ответа владельцу, чтобы правка сохранила доступ к подборке.
     /// Копируем описание целиком, чтобы при переименовании сохранились картинки.
-    pub fn from_collection(collection: &Collection, private: bool) -> Self {
+    pub fn from_collection(collection: &Collection) -> Self {
         let brief = &collection.brief;
         let draft = CollectionDraft {
             name: brief.name.clone(),
             kind: brief.kind,
             description: collection.description.clone(),
             attachments: collection.attachments.clone(),
-            private,
+            private: brief.private,
             adult: brief.adult,
             interactive: brief.interactive,
             spoiler: brief.spoiler,
@@ -430,7 +430,7 @@ impl CollectionEditor {
         if self.lost
             || self.is_saving()
             || !self.is_dirty()
-            || draft.name.trim().is_empty()
+            || draft.check().is_err()
             || draft
                 .blocks
                 .iter()
@@ -710,6 +710,26 @@ mod tests {
         ));
     }
 
+    fn items(item_type: &str, ids: std::ops::RangeInclusive<u64>) -> Vec<DraftItem> {
+        ids.map(|item_id| DraftItem {
+            item_id,
+            ..item(item_type)
+        })
+        .collect()
+    }
+
+    fn add_full_block(editor: &mut CollectionEditor, item_type: &str) {
+        let mut block = DraftBlock::new("Блок");
+        block.items = items(item_type, 1..=15);
+        editor.draft.blocks.push(block);
+    }
+
+    #[test]
+    fn editor_reads_collection_privacy() {
+        let collection: Collection = from_value(json!({"id": 3, "private": true})).unwrap();
+        assert!(CollectionEditor::from_collection(&collection).draft.private);
+    }
+
     #[test]
     fn editor_preserves_existing_fields_and_order() {
         let description = json!({"type": "doc", "content": [
@@ -718,14 +738,15 @@ mod tests {
         ]});
         let collection: Collection = from_value(json!({
             "id": 3, "type": "character", "name": "Герои", "adult": true, "interactive": true, "spoiler": true,
-            "description": description,
+            "private": true, "description": description,
             "attachments": [{"id": 7, "name": "image"}],
             "blocks": [{"uuid": "b", "name": "Первый", "items": [
                 {"item_type": "character", "item_id": 8, "comment": "Текст"},
-                {"item_type": "character", "item_id": 2}]}, {"uuid": "a", "name": "Второй"}]
+                {"item_type": "character", "item_id": 2}]}, {"uuid": "a", "name": "Второй",
+                    "items": (10..23).map(|id| json!({"item_type": "character", "item_id": id})).collect::<Vec<_>>()}]
         }))
         .unwrap();
-        let mut editor = CollectionEditor::from_collection(&collection, true);
+        let mut editor = CollectionEditor::from_collection(&collection);
         assert!(!editor.is_dirty());
         assert!(editor.start_save().is_none());
         editor.draft.name.push('!');
@@ -768,21 +789,27 @@ mod tests {
         assert!(editor.add_item(1, item("anime")));
         assert!(!editor.set_kind(CollectionKind::People));
         editor.draft.kind = CollectionKind::People;
-        editor.draft.blocks[1].items = vec![item("people")];
+        editor.draft.blocks[1].items = items("people", 1..=15);
         assert!(editor.start_save().is_none());
         editor.draft.blocks[1].items.clear();
         assert!(editor.set_kind(CollectionKind::People));
         assert!(!editor.add_item(1, item("character")));
         assert!(editor.add_item(1, item("people")));
+        editor.draft.blocks[0].items = items("people", 1..=13);
+        assert!(editor.start_save().is_none());
         editor.draft.blocks[0].items.push(item("anime"));
         assert!(editor.start_save().is_none());
-        editor.draft.blocks[0].items.clear();
+        editor.draft.blocks[0].items = items("people", 1..=14);
+        editor.draft.name = " мои".into();
+        assert!(editor.start_save().is_none());
+        editor.draft.name = " 2 подборки".into();
         assert!(editor.start_save().is_some());
     }
 
     #[test]
     fn create_once_then_update_keeps_later_edits() {
         let mut editor = CollectionEditor::new(CollectionKind::People, " Первая ");
+        add_full_block(&mut editor, "people");
         let (create, request) = editor.start_save().unwrap();
         assert!(request.id.is_none());
         editor.draft.name = "Вторая".into();
@@ -806,6 +833,7 @@ mod tests {
     #[test]
     fn odd_save_id_releases_writer() {
         let mut editor = CollectionEditor::new(CollectionKind::Titles, "Мои");
+        add_full_block(&mut editor, "manga");
         let (create, _) = editor.start_save().unwrap();
         editor.finish::<()>(create, Ok(0)).unwrap();
         assert_eq!(editor.id(), None);
@@ -813,7 +841,8 @@ mod tests {
         assert!(editor.is_lost());
         assert!(editor.start_save().is_none());
 
-        let mut editor = CollectionEditor::from_collection(&collection(7), false);
+        let mut editor = CollectionEditor::from_collection(&collection(7));
+        add_full_block(&mut editor, "manga");
         editor.draft.adult = true;
         let (update, _) = editor.start_save().unwrap();
         editor.finish::<()>(update, Ok(8)).unwrap();
@@ -828,6 +857,7 @@ mod tests {
     #[test]
     fn editor_clone_ignores_foreign_save() {
         let mut editor = CollectionEditor::new(CollectionKind::Titles, "Мои");
+        add_full_block(&mut editor, "manga");
         let (original, _) = editor.start_save().unwrap();
         let mut copy = editor.clone();
         let (foreign, _) = copy.start_save().unwrap();

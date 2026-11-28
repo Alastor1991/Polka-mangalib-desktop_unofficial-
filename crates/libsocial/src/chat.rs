@@ -634,7 +634,7 @@ fn pause(retry: Duration, session: Duration) -> (Duration, Duration) {
 fn presence_failure(error: &Error) -> (&'static str, bool) {
     match error {
         Error::Unauthorized | Error::RefreshRejected | Error::Auth(_) => ("нужен вход в аккаунт", false),
-        Error::Forbidden | Error::NotFound => ("сервер не пустил в список участников чата", false),
+        e if e.is_forbidden() || matches!(e, Error::NotFound) => ("сервер не пустил в список участников чата", false),
         _ => ("не удалось войти в список участников чата, попробую позже", true),
     }
 }
@@ -939,6 +939,13 @@ mod tests {
     fn presence_failures() {
         assert!(!presence_failure(&Error::Unauthorized).1);
         assert!(!presence_failure(&Error::Forbidden).1);
+        assert!(
+            !presence_failure(&Error::Rejected {
+                status: reqwest::StatusCode::FORBIDDEN,
+                message: "Нет доступа".into(),
+            })
+            .1
+        );
         assert!(presence_failure(&Error::Other("сервер не ответил вовремя".into())).1);
         assert!(
             presence_failure(&Error::ServiceDown {

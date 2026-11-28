@@ -154,7 +154,7 @@ fn fate(e: &libsocial::Error) -> Fate {
     use libsocial::Error;
     match e {
         Error::Network(_) | Error::ServiceDown { .. } | Error::RateLimited { .. } | Error::Unauthorized => Fate::Stop,
-        Error::Forbidden => Fate::Later,
+        e if e.is_forbidden() => Fate::Later,
         Error::Http { status, .. } if status.is_server_error() => Fate::Later,
         _ => Fate::Drop,
     }
@@ -389,6 +389,15 @@ mod tests {
         assert_eq!(db.pending_marks(10).unwrap().len(), 1);
         flush(&client, &db).await;
         assert!(db.pending_marks(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn forbidden_rejection_is_retried_later() {
+        let error = libsocial::Error::Rejected {
+            status: 403u16.try_into().unwrap(),
+            message: "Нет доступа".into(),
+        };
+        assert!(matches!(fate(&error), Fate::Later));
     }
 
     #[tokio::test]

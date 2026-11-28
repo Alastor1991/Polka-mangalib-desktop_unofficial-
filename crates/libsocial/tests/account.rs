@@ -308,26 +308,33 @@ async fn privacy_roundtrip() {
 }
 
 #[tokio::test]
-async fn notification_settings_are_sent_whole() {
+async fn notification_settings_put_omits_folder_flags() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/api/user/settings/notifications"))
         .respond_with(ok("notify_settings"))
         .mount(&server)
         .await;
-    expect_write(
-        &server,
-        "PUT",
-        "user/settings/notifications",
-        json!({
-            "user_id": 1001, "manga": true, "disable_old_comments_notif": 30, "reading": true,
-            "push_forum": true, "notify_anime": true
-        }),
-    )
-    .await;
+    let mut expected = fixture("notify_settings")["data"].clone();
+    for key in ["reading", "plan_read", "on_hold", "completed", "favourites"] {
+        expected.as_object_mut().unwrap().remove(key);
+    }
+    expected["manga"] = json!(true);
+    expected["disable_old_comments_notif"] = json!(30);
+    expected["extra_setting"] = json!(7);
+    Mock::given(method("PUT"))
+        .and(path("/api/user/settings/notifications"))
+        .and(body_json(expected))
+        .respond_with(empty_ok())
+        .expect(1)
+        .mount(&server)
+        .await;
     let c = client(&server);
     let mut s = c.notification_settings().await.unwrap();
     assert_eq!(s.disable_old_comments_notif, None);
+    assert!(s.reading);
+    s.extra.insert("extra_setting".into(), json!(7));
+    s.extra.insert("reading".into(), json!(false));
     s.manga = true;
     s.disable_old_comments_notif = Some(30);
     c.set_notification_settings(&s).await.unwrap();
@@ -729,11 +736,13 @@ async fn collection_writes() {
     let server = MockServer::start().await;
     let saved = ResponseTemplate::new(200).set_body_json(json!({"data": {"id": 555}}));
     let description = libsocial::rich::Doc::from_plain("Описание").to_prosemirror();
+    let items: Vec<_> = (1..=15)
+        .map(|id| json!({"item_id": id, "item_type": "manga", "comment": "да", "order": id}))
+        .collect();
     let body = json!({
         "type": "titles", "name": "Моя", "interactive": false, "private": false, "spoiler": true, "adult": false,
         "description": description, "attachments": [],
-        "blocks": [{"uuid": "u-1", "name": "Блок", "items": [
-            {"item_id": 7965, "item_type": "manga", "comment": "да", "order": 1}]}]
+        "blocks": [{"uuid": "u-1", "name": "Блок", "items": items}]
     });
     Mock::given(method("POST"))
         .and(path("/api/collections"))
@@ -758,11 +767,13 @@ async fn collection_writes() {
     draft.blocks.push(DraftBlock {
         uuid: "u-1".into(),
         name: "Блок".into(),
-        items: vec![DraftItem {
-            item_id: 7965,
-            item_type: "manga".into(),
-            comment: "да".into(),
-        }],
+        items: (1..=15)
+            .map(|item_id| DraftItem {
+                item_id,
+                item_type: "manga".into(),
+                comment: "да".into(),
+            })
+            .collect(),
     });
     assert_eq!(c.create_collection(&draft).await.unwrap(), 555);
     assert_eq!(c.update_collection(555, &draft).await.unwrap(), 555);
@@ -1072,7 +1083,8 @@ async fn live_users_and_profile() {
     assert!(profile.points_info.is_some());
     // Статистика открытого профиля читается без входа, закрытая даёт 403.
     match c.user_stats(Site::MangaLib, id).await {
-        Ok(_) | Err(Error::Forbidden) => {}
+        Ok(_) => {}
+        Err(e) if e.is_forbidden() => {}
         Err(e) => panic!("{e}"),
     }
 }

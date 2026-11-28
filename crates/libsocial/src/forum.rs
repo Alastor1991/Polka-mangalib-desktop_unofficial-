@@ -642,12 +642,7 @@ fn refuse_by_toast<T>(result: Option<T>, value: &Value) -> Result<Option<T>> {
 /// Отказ в `toast.message` (с обёрткой `data` или без). Сайт считает «not found» в
 /// тексте отсутствием темы, остальное – отказом в доступе.
 pub(crate) fn toast_error(value: &Value) -> Option<Error> {
-    let toast = value
-        .get("data")
-        .and_then(|d| d.get("toast"))
-        .or_else(|| value.get("toast"))
-        .filter(|t| t.is_object())?;
-    let message = toast.get("message").and_then(Value::as_str).unwrap_or_default();
+    let message = crate::error::toast_messages(value).next()?;
     Some(if message.to_lowercase().contains("not found") {
         Error::NotFound
     } else if message.trim().is_empty() {

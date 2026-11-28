@@ -72,7 +72,7 @@ async fn json_403_is_not_a_mirror_problem() {
     let first = MockServer::start().await;
     let second = MockServer::start().await;
     Mock::given(path("/api/auth/me"))
-        .respond_with(ResponseTemplate::new(403).set_body_json(json!({"message": "no"})))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({"data": {"toast": {"type": "error"}}})))
         .mount(&first)
         .await;
     Mock::given(path("/api/auth/me"))
@@ -84,6 +84,84 @@ async fn json_403_is_not_a_mirror_problem() {
     let c = client(&[&first, &second]);
     assert!(matches!(c.me().await, Err(Error::Forbidden)));
     assert_eq!(c.api_base(), format!("{}/api", first.uri()));
+}
+
+#[tokio::test]
+async fn readable_json_403_stays_on_first_mirror() {
+    let first = MockServer::start().await;
+    let second = MockServer::start().await;
+    let message = "Доступ закрыт";
+    Mock::given(path("/api/auth/me"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({"toast":{"message":message}})))
+        .expect(1)
+        .mount(&first)
+        .await;
+
+    let error = client(&[&first, &second]).me().await.unwrap_err();
+    assert!(matches!(&error, Error::Rejected { status, .. } if status.as_u16() == 403));
+    assert_eq!(error.to_string(), message);
+    assert!(second.received_requests().await.unwrap().is_empty());
+}
+
+async fn assert_rejection(status: u16, body: serde_json::Value, message: &str) {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/auth/me"))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let error = client(&[&server]).me().await.unwrap_err();
+    assert!(matches!(&error, Error::Rejected { status: code, .. } if code.as_u16() == status));
+    assert_eq!(error.to_string(), message);
+}
+
+#[tokio::test]
+async fn forbidden_toast_keeps_server_message() {
+    let message = "Пожалуйста, добавьте тайтл в ваш список";
+    assert_rejection(
+        403,
+        json!({"data":{"toast":{"type":"error","message":message}}}),
+        message,
+    )
+    .await;
+    assert_rejection(403, json!({"toast":{"message":message}}), message).await;
+}
+
+#[tokio::test]
+async fn validation_data_joins_field_messages() {
+    assert_rejection(
+        422,
+        json!({"data":{"a":["Первое", "Второе"],"b":["Третье"]}}),
+        "Первое; Второе; Третье",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn validation_errors_keep_server_message() {
+    let message = "Поле avatar должно быть корректным UUID.";
+    assert_rejection(422, json!({"errors":{"avatar":[message]}}), message).await;
+}
+
+#[tokio::test]
+async fn conflict_prefers_validation_errors_over_record_data() {
+    assert_rejection(
+        409,
+        json!({"data":{"id":7,"tags":["Action"]},"errors":{"name":["Already taken"]}}),
+        "Already taken",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn record_data_is_not_a_rejection_message() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/auth/me"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({"data":{"id":7,"tags":["Action"]}})))
+        .mount(&server)
+        .await;
+    assert!(matches!(client(&[&server]).me().await, Err(Error::Http { status, .. }) if status.as_u16() == 409));
 }
 
 #[tokio::test]
@@ -413,6 +491,55 @@ async fn rejected_refresh_drops_token() {
     assert!(matches!(c.me().await, Err(Error::Unauthorized)));
     assert!(c.token().await.is_none());
     assert_eq!(*seen.lock().unwrap(), vec![None]);
+}
+
+#[tokio::test]
+async fn readable_token_refusal_still_rejects_refresh() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/auth/oauth/token"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({"errors": {"grant": ["Войдите заново"]}})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (c, seen) = recorder(client(&[&server]));
+    let current = token("old");
+    c.set_token(Some(current.clone())).await;
+    assert!(matches!(c.refresh_token(&current).await, Err(Error::RefreshRejected)));
+    assert!(c.token().await.is_none());
+    assert_eq!(*seen.lock().unwrap(), vec![None]);
+}
+
+#[tokio::test]
+async fn token_endpoint_errors_hide_response_body() {
+    let secret = "fake-refresh-token-for-redaction";
+    for status in [422, 500, 200] {
+        let server = MockServer::start().await;
+        let body = if status == 200 {
+            json!({"data":{"access_token":"old","expires_in":secret}})
+        } else {
+            json!({"errors":{"refresh_token":[secret]}})
+        };
+        Mock::given(method("POST"))
+            .and(path("/api/auth/oauth/token"))
+            .and(body_partial_json(
+                json!({"grant_type":"refresh_token","refresh_token":secret}),
+            ))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let c = client(&[&server]);
+        let mut current = token("old");
+        current.refresh_token = Some(secret.into());
+        c.set_token(Some(current.clone())).await;
+        let error = c.refresh_token(&current).await.unwrap_err();
+        assert!(!error.to_string().contains(secret));
+        if status != 200 {
+            assert!(matches!(error, Error::Http { status: code, body } if code.as_u16() == status && body.is_empty()));
+        }
+        assert_eq!(c.token().await, Some(current));
+    }
 }
 
 #[tokio::test]

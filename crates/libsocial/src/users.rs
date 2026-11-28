@@ -742,7 +742,7 @@ impl PrivacySettings {
     }
 }
 
-/// Оповещения аккаунта. Сайт правит шесть полей, остальные возвращает как получил.
+/// Оповещения аккаунта. Настройки папок закладок сервер меняет отдельным запросом.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NotificationSettings {
     #[serde(
@@ -772,16 +772,20 @@ pub struct NotificationSettings {
     pub disable_chapter_early_access_notif: bool,
     #[serde(default, deserialize_with = "bool_lenient")]
     pub disable_card_drop_notif: bool,
-    /// Следующие пять поля соответствуют папкам закладок по умолчанию.
-    #[serde(default, deserialize_with = "bool_lenient")]
+    /// Отражает `notify` папки 1. Меняется через [`Client::set_bookmark_folder_notifications`].
+    #[serde(default, deserialize_with = "bool_lenient", skip_serializing)]
     pub reading: bool,
-    #[serde(default, deserialize_with = "bool_lenient")]
+    /// Отражает `notify` папки 2. Меняется через [`Client::set_bookmark_folder_notifications`].
+    #[serde(default, deserialize_with = "bool_lenient", skip_serializing)]
     pub plan_read: bool,
-    #[serde(default, deserialize_with = "bool_lenient")]
+    /// Отражает `notify` папки 3. Меняется через [`Client::set_bookmark_folder_notifications`].
+    #[serde(default, deserialize_with = "bool_lenient", skip_serializing)]
     pub on_hold: bool,
-    #[serde(default, deserialize_with = "bool_lenient")]
+    /// Отражает `notify` папки 4. Меняется через [`Client::set_bookmark_folder_notifications`].
+    #[serde(default, deserialize_with = "bool_lenient", skip_serializing)]
     pub completed: bool,
-    #[serde(default, deserialize_with = "bool_lenient")]
+    /// Отражает `notify` папки 5. Меняется через [`Client::set_bookmark_folder_notifications`].
+    #[serde(default, deserialize_with = "bool_lenient", skip_serializing)]
     pub favourites: bool,
     /// Браузерные пуши. Страница настроек сайта их не меняет.
     #[serde(default, deserialize_with = "bool_lenient")]
@@ -797,8 +801,21 @@ pub struct NotificationSettings {
     #[serde(default, deserialize_with = "bool_lenient")]
     pub notify_anime: bool,
     /// Поля, которых клиент не знает. Уходят обратно без изменений.
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "notification_extras")]
     pub extra: Map<String, Value>,
+}
+
+fn notification_extras<S: serde::Serializer>(
+    extra: &Map<String, Value>,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    // Вызывающий может сам заполнить extra: флаги папок не должны уйти и этим путём.
+    serializer.collect_map(extra.iter().filter(|(key, _)| {
+        !matches!(
+            key.as_str(),
+            "reading" | "plan_read" | "on_hold" | "completed" | "favourites"
+        )
+    }))
 }
 
 fn old_comments_days<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<u32>, D::Error> {
@@ -929,7 +946,7 @@ impl Client {
     }
 
     /// Статистика чтения и просмотра по сайтам. Без `sites` сервер берёт сайт запроса.
-    /// Закрытая статистика даёт `Error::Forbidden`.
+    /// Закрытая статистика отвечает 403.
     pub async fn user_view_statistics(&self, user_id: u64, sites: &[Site]) -> Result<ViewStatistics> {
         let query: Vec<(&str, String)> = sites.iter().map(|s| ("site_ids[]", s.id().to_string())).collect();
         self.get_data(Site::MangaLib, &format!("user/{user_id}/view-statistics"), &query)
@@ -965,7 +982,7 @@ impl Client {
         self.get_data(Site::MangaLib, "user/settings/notifications", &()).await
     }
 
-    /// Сохраняет настройки оповещений целым объектом.
+    /// Оповещения папок сохраняются отдельно через [`Client::set_bookmark_folder_notifications`].
     pub async fn set_notification_settings(&self, settings: &NotificationSettings) -> Result<()> {
         self.send_ok(
             Site::MangaLib,
@@ -1191,9 +1208,13 @@ mod tests {
         });
         let mut s: NotificationSettings = serde_json::from_value(raw).unwrap();
         assert_eq!(s.disable_old_comments_notif, None);
+        assert!(s.reading);
         s.disable_old_comments_notif = Some(30);
         let out = serde_json::to_value(&s).unwrap();
         assert_eq!(out["disable_old_comments_notif"], 30);
+        for key in ["reading", "plan_read", "on_hold", "completed", "favourites"] {
+            assert!(out.get(key).is_none());
+        }
         assert_eq!(out["новое_поле"], 5);
         assert_eq!(out["push_forum"], true);
         s.disable_old_comments_notif = None;

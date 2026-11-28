@@ -772,15 +772,45 @@ fn retry_after(response: &Response) -> Option<Duration> {
     Some(Duration::from_secs(secs).min(MAX_COOLDOWN))
 }
 
+fn rejection_message(body: &str) -> Option<String> {
+    use serde_json::Value;
+
+    let value: Value = serde_json::from_str(body).ok()?;
+    if let Some(message) = crate::error::toast_messages(&value).find(|s| !s.trim().is_empty()) {
+        return Some(message.to_owned());
+    }
+    ["errors", "data"].into_iter().find_map(|key| {
+        let fields = value.get(key)?.as_object()?;
+        let mut messages = Vec::new();
+        for field in fields.values() {
+            for item in field.as_array()? {
+                let message = item.as_str()?.trim();
+                if !message.is_empty() {
+                    messages.push(message);
+                }
+            }
+        }
+        (!messages.is_empty()).then(|| messages.join("; "))
+    })
+}
+
 pub(crate) async fn status_error(response: Response) -> Error {
     match response.status() {
         StatusCode::UNAUTHORIZED => Error::Unauthorized,
-        StatusCode::FORBIDDEN => Error::Forbidden,
         StatusCode::NOT_FOUND => Error::NotFound,
         // Тело упавшего шлюза – HTML-страница, пользователю в ней читать нечего.
         status if is_gateway(status) => Error::ServiceDown { status },
         status => {
             let mut body = response.text().await.unwrap_or_default();
+            if status.is_client_error()
+                && status != StatusCode::TOO_MANY_REQUESTS
+                && let Some(message) = rejection_message(&body)
+            {
+                return Error::Rejected { status, message };
+            }
+            if status == StatusCode::FORBIDDEN {
+                return Error::Forbidden;
+            }
             if let Some((cut, _)) = body.char_indices().nth(300) {
                 body.truncate(cut);
             }

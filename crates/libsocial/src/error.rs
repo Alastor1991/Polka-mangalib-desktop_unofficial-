@@ -10,6 +10,11 @@ pub enum Error {
     #[error("сервер ответил {status}: {body}")]
     Http { status: StatusCode, body: String },
 
+    /// Сервер отказал и объяснил почему: текст из `toast` или из ошибок полей формы.
+    /// Пользователю показывают его как есть.
+    #[error("{message}")]
+    Rejected { status: StatusCode, message: String },
+
     #[error("доступ запрещён (403) или все зеркала закрыты для этой сети")]
     Forbidden,
 
@@ -53,6 +58,36 @@ pub enum Error {
 
     #[error("{0}")]
     Other(String),
+}
+
+impl Error {
+    /// Отказ в доступе, с текстом сервера или без него. Те, кто раньше ждал
+    /// `Forbidden`, проверяют это, чтобы 403 с сообщением вёл себя так же.
+    pub fn is_forbidden(&self) -> bool {
+        matches!(
+            self,
+            Self::Forbidden
+                | Self::Rejected {
+                    status: StatusCode::FORBIDDEN,
+                    ..
+                }
+        )
+    }
+}
+
+/// Тексты `toast` из ответа, с обёрткой `data` или без. Пустой текст тоже отдаётся:
+/// форум считает отказом и `toast` без сообщения.
+pub(crate) fn toast_messages(value: &serde_json::Value) -> impl Iterator<Item = &str> {
+    [value.pointer("/data/toast"), value.get("toast")]
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_object)
+        .map(|toast| {
+            toast
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+        })
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

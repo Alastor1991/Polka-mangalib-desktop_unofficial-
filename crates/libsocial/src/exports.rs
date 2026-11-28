@@ -328,7 +328,7 @@ impl Client {
     }
 
     /// Один сегмент файла. `index` – номер в `BookExport::segments` с нуля, `key` – его
-    /// `ExportSegment::key`. 410 приходит как `Error::Http`: файл устарел.
+    /// `ExportSegment::key`. Ответ 410 означает, что файл устарел.
     pub async fn book_export_segment(&self, id: &str, index: usize, key: &str) -> Result<Bytes> {
         let path = format!("book-exports/{id}/segments/{index}");
         let query = [("v", key)];

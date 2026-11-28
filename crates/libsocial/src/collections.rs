@@ -215,6 +215,9 @@ pub struct CollectionBrief {
     pub interactive: bool,
     #[serde(default, deserialize_with = "bool_lenient")]
     pub adult: bool,
+    /// Закрытая подборка. Поле приходит только владельцу, у чужих его нет.
+    #[serde(default, deserialize_with = "bool_lenient")]
+    pub private: bool,
     /// Обложки первых элементов.
     #[serde(default, deserialize_with = "crate::serde_util::lenient_vec")]
     pub previews: Vec<Cover>,
@@ -377,11 +380,24 @@ impl CollectionDraft {
         }
     }
 
-    /// Тело запроса. Подборка без названия отвергается до запроса.
-    fn to_body(&self) -> Result<Value> {
-        if self.name.trim().is_empty() {
+    /// Проверяет ограничения сайта до создания или сохранения подборки.
+    pub fn check(&self) -> Result<()> {
+        let Some(first) = self.name.trim().chars().next() else {
             return Err(Error::Other("у подборки нет названия".into()));
+        };
+        if first.is_alphabetic() && !first.is_uppercase() {
+            return Err(Error::Other(
+                "название подборки должно начинаться с заглавной буквы".into(),
+            ));
         }
+        if self.blocks.iter().map(|block| block.items.len()).sum::<usize>() < 15 {
+            return Err(Error::Other("в подборке должно быть не менее 15 элементов".into()));
+        }
+        Ok(())
+    }
+
+    fn to_body(&self) -> Result<Value> {
+        self.check()?;
         let description = self
             .description
             .as_ref()
@@ -517,24 +533,44 @@ mod tests {
         assert_ne!(u, new_uuid());
     }
 
+    fn draft_block(ids: std::ops::RangeInclusive<u64>) -> DraftBlock {
+        let mut block = DraftBlock::new("Блок");
+        block.items = ids
+            .map(|item_id| DraftItem {
+                item_id,
+                item_type: "manga".into(),
+                comment: String::new(),
+            })
+            .collect();
+        block
+    }
+
+    #[test]
+    fn draft_checks_total_items_and_first_letter() {
+        let mut d = CollectionDraft::new(CollectionKind::Titles, " Моя ");
+        d.private = true;
+        d.blocks = vec![draft_block(1..=7), draft_block(8..=14)];
+        assert!(d.to_body().is_err());
+        d.blocks[1] = draft_block(8..=15);
+        for name in [" Моя ", " 1 подборка", "#подборка"] {
+            d.name = name.into();
+            assert!(d.check().is_ok());
+        }
+        for name in ["  ", " моя"] {
+            d.name = name.into();
+            assert!(d.to_body().is_err());
+        }
+    }
+
     #[test]
     fn draft_body_numbers_items_and_nulls_short_description() {
         let mut d = CollectionDraft::new(CollectionKind::Titles, " Подборка ");
         d.description = Some(Doc::from_plain("я").to_prosemirror());
-        let mut block = DraftBlock::new("Блок");
-        for id in [7965, 123] {
-            block.items.push(DraftItem {
-                item_id: id,
-                item_type: "manga".into(),
-                comment: String::new(),
-            });
-        }
-        d.blocks.push(block);
+        d.blocks.push(draft_block(1..=15));
         let body = d.to_body().unwrap();
         assert_eq!(body["name"], "Подборка");
         assert!(body["description"].is_null());
         assert_eq!(body["blocks"][0]["items"][1]["order"], 2);
-        assert!(CollectionDraft::new(CollectionKind::Titles, "  ").to_body().is_err());
     }
 
     #[test]
@@ -544,6 +580,7 @@ mod tests {
             {"type": "image", "attrs": {"src": "/cover.jpg"}}
         ]});
         let mut draft = CollectionDraft::new(CollectionKind::Titles, "Моя");
+        draft.blocks.push(draft_block(1..=15));
         draft.description = Some(description.clone());
         assert_eq!(draft.to_body().unwrap()["description"], description);
     }

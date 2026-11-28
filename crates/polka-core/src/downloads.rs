@@ -731,7 +731,9 @@ fn refuse_ranobe(site: Site) -> Result<()> {
 fn subtitle_missing(e: &libsocial::Error) -> bool {
     match e {
         libsocial::Error::NotFound | libsocial::Error::Forbidden => true,
-        libsocial::Error::Http { status, .. } => status.is_client_error() && status.as_u16() != 429,
+        libsocial::Error::Http { status, .. } | libsocial::Error::Rejected { status, .. } => {
+            status.is_client_error() && status.as_u16() != 429
+        }
         _ => false,
     }
 }

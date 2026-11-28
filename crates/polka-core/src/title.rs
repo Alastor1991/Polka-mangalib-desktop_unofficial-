@@ -61,14 +61,18 @@ pub async fn load(core: &Core, site: Site, slug: &str) -> libsocial::Result<Titl
             let _ = core.db.upsert_title(&title_row(site, &data.details));
             Ok(data)
         }
-        Err(
-            e @ (libsocial::Error::Network(_)
-            | libsocial::Error::Forbidden
-            | libsocial::Error::ServiceDown { .. }
-            | libsocial::Error::RateLimited { .. }),
-        ) => offline(core, site, slug).ok_or(e),
+        Err(e) if allows_offline(&e) => offline(core, site, slug).ok_or(e),
         Err(e) => Err(e),
     }
+}
+
+fn allows_offline(error: &libsocial::Error) -> bool {
+    use libsocial::Error;
+    error.is_forbidden()
+        || matches!(
+            error,
+            Error::Network(_) | Error::ServiceDown { .. } | Error::RateLimited { .. }
+        )
 }
 
 /// Тайтл из библиотеки на диске: карточка из базы и скачанные главы или серии.
@@ -1160,6 +1164,17 @@ mod tests {
         let marks = core.db.pending_marks(10).unwrap();
         assert!(marks.iter().any(|(_, m, _)| m.contains("\"player_id\":5")), "{marks:?}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn offline_fallback_for_forbidden_rejection() {
+        for (status, allowed) in [(403u16, true), (422, false)] {
+            let error = libsocial::Error::Rejected {
+                status: status.try_into().unwrap(),
+                message: "Отказ".into(),
+            };
+            assert_eq!(allows_offline(&error), allowed);
+        }
     }
 
     #[tokio::test]
