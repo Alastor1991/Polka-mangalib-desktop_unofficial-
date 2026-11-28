@@ -385,7 +385,8 @@ impl CollectionDraft {
         let Some(first) = self.name.trim().chars().next() else {
             return Err(Error::Other("у подборки нет названия".into()));
         };
-        if first.is_alphabetic() && !first.is_uppercase() {
+        // У иероглифов и каны нет заглавных, такие названия сервер, судя по правилу, пропускает.
+        if first.is_lowercase() {
             return Err(Error::Other(
                 "название подборки должно начинаться с заглавной буквы".into(),
             ));
@@ -552,7 +553,7 @@ mod tests {
         d.blocks = vec![draft_block(1..=7), draft_block(8..=14)];
         assert!(d.to_body().is_err());
         d.blocks[1] = draft_block(8..=15);
-        for name in [" Моя ", " 1 подборка", "#подборка"] {
+        for name in [" Моя ", " 1 подборка", "#подборка", "進撃の巨人", "ワンピース"] {
             d.name = name.into();
             assert!(d.check().is_ok());
         }
