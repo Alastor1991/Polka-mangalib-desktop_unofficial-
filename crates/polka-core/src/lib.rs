@@ -7,6 +7,7 @@
 pub mod bookmarks;
 pub mod cards;
 pub mod catalog;
+pub mod chat;
 pub mod collections;
 pub mod comment_write;
 pub mod comments;

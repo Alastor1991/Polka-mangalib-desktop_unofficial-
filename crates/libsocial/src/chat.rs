@@ -173,7 +173,10 @@ impl Client {
             return Err(Error::Unauthorized);
         }
         let value: Value = self.get_json(Site::MangaLib, "chat", &page.query()).await?;
-        Ok(messages_of(&value))
+        messages_of(&value).ok_or_else(|| {
+            toast_error(&value)
+                .unwrap_or_else(|| Error::Other("Не удалось прочитать историю чата. Попробуйте ещё раз.".into()))
+        })
     }
 
     /// Одно сообщение: сайт показывает его во всплывающей подсказке над упоминанием.
@@ -224,7 +227,7 @@ impl Client {
         let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
             return Ok(Vec::new());
         };
-        let messages = messages_of(&value);
+        let messages = messages_of(&value).unwrap_or_default();
         if messages.is_empty()
             && let Some(error) = toast_error(&value)
         {
@@ -245,19 +248,18 @@ impl Client {
 
 /// Список сообщений в любом виде, который принимает сайт: голый массив (так отвечает
 /// сервер), массив в `data` или в `items`. Сообщение, которое не разобралось или
-/// осталось без id, выбрасывается.
-fn messages_of(value: &Value) -> Vec<ChatMessage> {
+/// осталось без id, выбрасывается. `None` – в ответе нет массива сообщений: это
+/// ошибка, а не пустая история.
+fn messages_of(value: &Value) -> Option<Vec<ChatMessage>> {
     let inner = value.get("data").unwrap_or(value);
     let list = inner.get("items").unwrap_or(inner);
-    list.as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|m| serde_json::from_value::<ChatMessage>(m.clone()).ok())
-                .filter(|m| m.id != 0)
-                .collect()
-        })
-        .unwrap_or_default()
+    Some(
+        list.as_array()?
+            .iter()
+            .filter_map(|m| serde_json::from_value::<ChatMessage>(m.clone()).ok())
+            .filter(|m| m.id != 0)
+            .collect(),
+    )
 }
 
 /// Что приходит из чата в реальном времени.
@@ -271,6 +273,8 @@ pub enum ChatEvent {
         reason: String,
         retry_in: Duration,
     },
+    /// Сокет завершился с ошибкой и больше не переподключится.
+    SocketFailed(String),
     Message(Box<ChatMessage>),
     /// Модератор удалил сообщение.
     Deleted(u64),
@@ -348,7 +352,10 @@ impl ChatSocket {
             let started = Instant::now();
             let reason = match self.session(&events).await {
                 Ending::Closed => return Ok(()),
-                Ending::Fatal(error) => return Err(error),
+                Ending::Fatal(error) => {
+                    let _ = events.send(ChatEvent::SocketFailed(error.to_string())).await;
+                    return Err(error);
+                }
                 Ending::Lost(reason) => reason,
             };
             let delay;
@@ -832,10 +839,10 @@ mod tests {
     #[test]
     fn messages_in_any_wrapper() {
         let item = json!({"id": 3, "text": "т"});
-        assert_eq!(messages_of(&json!([item, {"id": 0}, "мусор"])).len(), 1);
-        assert_eq!(messages_of(&json!({"data": [item]})).len(), 1);
-        assert_eq!(messages_of(&json!({"data": {"items": [item]}})).len(), 1);
-        assert!(messages_of(&json!({"data": {"toast": {"message": "нет"}}})).is_empty());
+        assert_eq!(messages_of(&json!([item, {"id": 0}, "мусор"])).unwrap().len(), 1);
+        assert_eq!(messages_of(&json!({"data": [item]})).unwrap().len(), 1);
+        assert_eq!(messages_of(&json!({"data": {"items": [item]}})).unwrap().len(), 1);
+        assert!(messages_of(&json!({"data": {"toast": {"message": "нет"}}})).is_none());
     }
 
     #[test]

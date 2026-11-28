@@ -101,6 +101,19 @@ async fn history_pages() {
 }
 
 #[tokio::test]
+async fn history_requires_a_message_array() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/chat"))
+        .respond_with(ok(json!({"data": {}})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let c = logged_in(&server).await;
+    assert!(c.chat_messages(ChatPage::Latest).await.is_err());
+}
+
+#[tokio::test]
 async fn guest_is_refused_before_request() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -457,7 +470,7 @@ async fn socket_pings_and_reconnects_after_silence() {
 }
 
 #[tokio::test]
-async fn socket_stops_on_fatal_pusher_error() {
+async fn socket_emits_failure_before_returning_fatal_error() {
     let server = MockServer::start().await;
     let (url, headers) = ws_server(|_, ws| {
         ws.send(frame(
@@ -468,11 +481,16 @@ async fn socket_stops_on_fatal_pusher_error() {
         .unwrap();
         drain(ws);
     });
-    let (tx, _rx) = mpsc::channel(16);
+    let (tx, mut rx) = mpsc::channel(16);
     let socket = client(&server).chat_socket().presence(false).with_url(url);
     let result = tokio::time::timeout(Duration::from_secs(10), socket.run(tx))
         .await
         .unwrap();
+    let ChatEvent::SocketFailed(reason) = rx.try_recv().expect("нет события об отказе сокета")
+    else {
+        panic!("ожидался окончательный отказ сокета");
+    };
+    assert_eq!(reason, result.as_ref().unwrap_err().to_string());
     match result {
         Err(Error::Other(m)) => assert!(m.contains("Application does not exist"), "{m}"),
         other => panic!("ожидался отказ: {other:?}"),
