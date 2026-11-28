@@ -8,7 +8,7 @@ use libsocial::forum::*;
 use libsocial::rich::Block;
 use libsocial::{Client, ClientConfig, Error, Site};
 use serde_json::{Value, json};
-use wiremock::matchers::{body_json, method, path, query_param, query_param_is_missing};
+use wiremock::matchers::{body_bytes, body_json, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn client(server: &MockServer) -> Client {
@@ -262,7 +262,7 @@ async fn discussion_in_full() {
     assert_eq!(relation.slug_url, "77--some-novel");
     assert!(relation.cover.as_ref().unwrap().best().is_some());
 
-    // Текст – из `content`, картинка по имени вложения с адресом на хосте API.
+    // Текст – из `post.body`, картинка по имени вложения с адресом на хосте API.
     assert_eq!(d.content.plain_text(), "Текст темы");
     assert!(d.content_raw.is_object());
     let Block::Images(pictures) = &d.content.blocks[1] else {
@@ -275,6 +275,53 @@ async fn discussion_in_full() {
     assert_eq!((pictures[0].width, pictures[0].height), (Some(736), Some(414)));
     assert_eq!(d.attachments.len(), 1);
     assert_eq!(d.attachments[0].name, "img-1");
+}
+
+#[tokio::test]
+async fn title_only_edit_round_trips_post_body_and_raw_attachments() {
+    let server = MockServer::start().await;
+    let endpoint = "/api/forum/discussion/3001";
+    let mut reply = fixture("discussion");
+    let record = &mut reply["discussion"];
+    record["content"]["content"][0]["content"][0]["text"] = json!("Другой текст");
+    record["attachments"][0]["name"] = json!("другое");
+    let post = &mut record["post"];
+    post["attachments"][0]["caption"] = json!("Подпись");
+    post["attachments"].as_array_mut().unwrap().push(json!({"name": 42}));
+    let expected = json!({
+        "title": "Новое название", "chatter_category_id": 7, "yaoi": false,
+        "source_type": "ranobe", "source_id": 77,
+        "body": post["body"], "attachments": post["attachments"]
+    });
+    Mock::given(method("GET"))
+        .and(path(endpoint))
+        .respond_with(ok(reply))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path(endpoint))
+        .and(body_bytes(serde_json::to_vec(&expected).unwrap()))
+        .respond_with(ok(json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = logged_in(&server).await;
+    let details = client.discussion(3001).await.unwrap();
+    assert_eq!(details.content.plain_text(), "Текст темы");
+    assert_eq!(details.attachments.len(), 1);
+    assert_eq!(details.attachments[0].name, "img-1");
+    let draft = NewDiscussion {
+        title: "Новое название".into(),
+        category_id: details.item.chatter_category_id.unwrap(),
+        yaoi: details.item.yaoi,
+        source: details.source,
+        original: OriginalDiscussion::from_details(&details),
+        text: details.content,
+        images: details.attachments,
+    };
+    client.edit_discussion(3001, &draft).await.unwrap();
 }
 
 #[tokio::test]
@@ -339,6 +386,7 @@ fn new_discussion() -> NewDiscussion {
         yaoi: false,
         source: Some(DiscussionSource::Manga(7965)),
         text: libsocial::rich::Doc::from_plain("Текст"),
+        original: None,
         images: vec![serde_json::from_value(json!({"name": "img-1", "filename": "img-1.jpg"})).unwrap()],
     }
 }

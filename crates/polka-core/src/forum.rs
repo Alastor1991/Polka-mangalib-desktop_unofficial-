@@ -4,7 +4,9 @@
 use std::collections::HashSet;
 
 use libsocial::comments::{CommentPage, CommentSort, Target, Uploaded};
-use libsocial::forum::{Discussion, DiscussionDetails, DiscussionQuery, ForumCategory, LikeReply, NewDiscussion};
+use libsocial::forum::{
+    Discussion, DiscussionDetails, DiscussionQuery, ForumCategory, LikeReply, NewDiscussion, OriginalDiscussion,
+};
 use libsocial::{Client, Error, Page};
 
 use crate::comments::Thread;
@@ -393,9 +395,14 @@ pub struct DiscussionEditor {
 
 impl DiscussionEditor {
     /// Начальную форму новой темы можно сохранить без дополнительных правок.
-    pub fn new(draft: NewDiscussion) -> Self {
+    pub fn new(mut draft: NewDiscussion) -> Self {
+        draft.original = None;
+        Self::with_id(None, draft)
+    }
+
+    fn with_id(id: Option<u64>, draft: NewDiscussion) -> Self {
         Self {
-            id: None,
+            id,
             lost: false,
             saved: draft.clone(),
             draft,
@@ -419,12 +426,10 @@ impl DiscussionEditor {
             yaoi: item.yaoi,
             source: details.source.or_else(|| details.relation.as_ref()?.source()),
             text: details.content.clone(),
+            original: OriginalDiscussion::from_details(details),
             images: details.attachments.clone(),
         };
-        Some(Self {
-            id: Some(item.id),
-            ..Self::new(draft)
-        })
+        Some(Self::with_id(Some(item.id), draft))
     }
 
     /// Адрес для перехода к теме появляется после подтверждения создания.
@@ -471,12 +476,14 @@ impl DiscussionEditor {
         {
             return None;
         }
-        let ticket = self.saving.start(self.draft.clone())?;
+        let mut sent = self.draft.clone();
+        sent.original = Some(sent.original_for_save());
+        let ticket = self.saving.start(sent.clone())?;
         Some((
             ticket,
             DiscussionSave {
                 id: self.id,
-                draft: self.draft.clone(),
+                draft: sent,
             },
         ))
     }
@@ -496,6 +503,7 @@ impl DiscussionEditor {
             self.draft.title = sent.title.trim().to_owned();
         }
         sent.title = sent.title.trim().to_owned();
+        self.draft.original.clone_from(&sent.original);
         self.saved = sent;
         Ok(())
     }
@@ -530,7 +538,7 @@ mod tests {
     use super::*;
     use libsocial::forum::{DiscussionSort, DiscussionSource, ForumSection};
     use libsocial::rich::Doc;
-    use serde_json::{Value, from_value, json};
+    use serde_json::{from_value, json};
 
     fn topic(id: u64) -> Discussion {
         from_value(json!({
@@ -552,11 +560,17 @@ mod tests {
     }
 
     fn details(id: u64) -> DiscussionDetails {
+        let content_raw = json!({"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Текст"}]},
+            {"type": "image", "attrs": {"description": "Рисунок", "images": [{"image": "обложка"}]}},
+            {"type": "paragraph", "content": [{"type": "text", "text": "Подпись"}]}
+        ]});
         DiscussionDetails {
             item: topic(id),
-            content: Doc::from_plain("Текст"),
-            content_raw: Value::Null,
+            content: Doc::from_prosemirror(&content_raw),
+            content_raw,
             attachments: vec![image("обложка")],
+            attachments_raw: vec![json!({"name": "обложка"})],
             post_id: None,
             relation: None,
             source: Some(DiscussionSource::Manga(12)),
@@ -857,6 +871,7 @@ mod tests {
             yaoi: false,
             source: None,
             text: Doc::default(),
+            original: None,
             images: Vec::new(),
         })
     }
@@ -882,6 +897,60 @@ mod tests {
         assert!(editor.is_dirty());
         editor.revert();
         assert_eq!(editor.draft.text, topic.content);
+        assert!(!editor.is_dirty());
+    }
+
+    #[test]
+    fn title_edit_sends_original_body() {
+        let topic = details(3);
+        let mut editor = DiscussionEditor::from_discussion(&topic, 7).unwrap();
+        editor.draft.title.push('!');
+        let (_, save) = editor.start_save().unwrap();
+        let body = save.draft.body().unwrap();
+        assert_eq!(body["title"], "Тема!");
+        assert_eq!(body["body"], topic.content_raw);
+        assert_eq!(body["attachments"], json!(topic.attachments_raw));
+    }
+
+    #[test]
+    fn text_edit_survives_second_save() {
+        let topic = details(3);
+        let mut editor = DiscussionEditor::from_discussion(&topic, 7).unwrap();
+        editor.draft.text = Doc::from_plain("Новый текст");
+        let (ticket, save) = editor.start_save().unwrap();
+        let edited = save.draft.body().unwrap()["body"].clone();
+        assert_eq!(edited["content"][0]["content"][0]["text"], "Новый текст");
+        assert_eq!(edited["content"][1]["attrs"]["images"], json!([{"image": "обложка"}]));
+        editor.finish::<()>(ticket, Ok(Some(3))).unwrap();
+        assert!(!editor.is_dirty());
+        editor.draft.title.push('!');
+        let (_, save) = editor.start_save().unwrap();
+        assert_eq!(save.draft.body().unwrap()["body"], edited);
+    }
+
+    #[test]
+    fn removing_image_after_save_keeps_rebuilt_layout() {
+        let topic = details(3);
+        let mut editor = DiscussionEditor::from_discussion(&topic, 7).unwrap();
+        editor.draft.images.push(image("добавка"));
+        let (ticket, first) = editor.start_save().unwrap();
+        let first_body = first.draft.body().unwrap();
+        let mut expected = first_body["body"].clone();
+        let images = expected["content"][2]["attrs"]["images"].as_array_mut().unwrap();
+        assert_eq!(
+            images.as_slice(),
+            &[json!({"image": "обложка"}), json!({"image": "добавка"})]
+        );
+        images.pop();
+
+        editor.draft.images.pop();
+        editor.finish::<()>(ticket, Ok(Some(3))).unwrap();
+        let (ticket, second) = editor.start_save().unwrap();
+        let body = second.draft.body().unwrap();
+        assert_eq!(body["body"], expected);
+        assert_ne!(body["body"], topic.content_raw);
+        assert_eq!(body["attachments"], json!([first_body["attachments"][0]]));
+        editor.finish::<()>(ticket, Ok(Some(3))).unwrap();
         assert!(!editor.is_dirty());
     }
 
