@@ -982,7 +982,8 @@ impl Client {
         self.get_data(Site::MangaLib, "user/settings/notifications", &()).await
     }
 
-    /// Оповещения папок сохраняются отдельно через [`Client::set_bookmark_folder_notifications`].
+    /// Сохраняет настройки оповещений целым объектом, кроме пяти полей папок: их сервер
+    /// затирает, а сохраняются они через [`Client::set_bookmark_folder_notifications`].
     pub async fn set_notification_settings(&self, settings: &NotificationSettings) -> Result<()> {
         self.send_ok(
             Site::MangaLib,

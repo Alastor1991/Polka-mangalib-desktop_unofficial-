@@ -605,8 +605,8 @@ impl Client {
     }
 
     /// Загружает картинки для текста темы: jpeg, png, gif. Путь взят из редактора
-    /// сайта (`/upload/image`, у комментариев `/upload/image/comment`), вживую не
-    /// проверен.
+    /// сайта (`/upload/image`, у комментариев `/upload/image/comment`), вживую
+    /// проверен 28 ноября 2026 года.
     pub async fn upload_discussion_images(&self, files: Vec<(String, Vec<u8>)>) -> Result<Vec<Uploaded>> {
         self.upload_images("upload/image", files).await
     }
