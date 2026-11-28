@@ -13,10 +13,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::cards::TitleKind;
-use crate::client::{Auth, Client, join_url, record_of};
+use crate::client::{Auth, Client, join_url};
 use crate::error::{Error, Result};
-use crate::listing::Page;
-use crate::listing::bool_lenient;
+use crate::listing::{Page, bool_lenient, opt_bool_lenient};
 use crate::reports::COMMENT_NAMESPACE;
 pub use crate::reports::ReportType;
 use crate::rich::Doc;
@@ -237,8 +236,13 @@ pub struct Comment {
     /// Текст в HTML, как присылает сервер. Разобранный – `Comment::text`.
     #[serde(default, deserialize_with = "null_default")]
     pub comment: String,
+    /// При правке серверу нужны имена прежних вложений, которых нет в адресах картинок HTML.
+    #[serde(default, deserialize_with = "crate::serde_util::opt_lenient")]
+    pub attachments: Option<Vec<Uploaded>>,
     #[serde(default)]
     pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
     #[serde(default, deserialize_with = "null_default")]
     pub relation_type: String,
     #[serde(default, deserialize_with = "u64_lenient")]
@@ -480,10 +484,20 @@ pub struct CommentNotify {
     pub content_id: Option<u64>,
 }
 
+impl CommentNotify {
+    fn from_record(record: &Value) -> Option<Self> {
+        let notify = opt_bool_lenient(record.get("notify")?).ok()??;
+        let content_id = match record.get("content_id") {
+            None | Some(Value::Null) => None,
+            Some(id) => Some(opt_u64_lenient(id).ok()??),
+        };
+        Some(Self { notify, content_id })
+    }
+}
+
 impl Client {
-    /// Подписан ли вошедший на новые комментарии к объекту. Ответ без записи клиент
-    /// считает отсутствием подписки; так ли отвечает сервер, не проверено.
-    pub async fn comment_subscription(&self, watch: CommentWatch) -> Result<CommentNotify> {
+    /// Подписан ли вошедший на новые комментарии. Без записи состояние остаётся неизвестным.
+    pub async fn comment_subscription(&self, watch: CommentWatch) -> Result<Option<CommentNotify>> {
         let path = "comments/subscription";
         let bytes = self
             .send_raw::<_, ()>(Site::MangaLib, Method::GET, path, &watch.query(), None)
@@ -491,9 +505,9 @@ impl Client {
             .bytes()
             .await?;
         let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
-            return Ok(CommentNotify::default());
+            return Ok(None);
         };
-        Ok(record_of(&value, path)?.unwrap_or_default())
+        Ok(CommentNotify::from_record(value.get("data").unwrap_or(&value)))
     }
 
     /// Переключает подписку на новые комментарии и возвращает новое состояние.
@@ -509,19 +523,7 @@ impl Client {
                 Some(&watch.body()),
             )
             .await?;
-        // Запись без `notify` разобралась бы как «не подписан» и выдала бы
-        // догадку за новое состояние.
-        match record {
-            Some(record) if record.get("notify").is_some() => {
-                CommentNotify::deserialize(&record)
-                    .map(Some)
-                    .map_err(|source| Error::Decode {
-                        context: "comments/subscription".into(),
-                        source,
-                    })
-            }
-            _ => Ok(None),
-        }
+        Ok(record.as_ref().and_then(CommentNotify::from_record))
     }
 
     /// Страница комментариев. Без входа свой голос не приходит.
@@ -596,9 +598,13 @@ impl Client {
             .await
     }
 
-    /// Правит свой комментарий. Сайт разрешает это в течение двух дней.
+    /// Правит свой комментарий. Сайт разрешает это в течение двух дней. Картинки
+    /// уходят узлом в конце текста и списком `attachments`, как при отправке.
     pub async fn edit_comment(&self, comment_id: u64, text: &Doc, images: &[Uploaded]) -> Result<Comment> {
-        let body = json!({"comment": text.to_prosemirror(), "attachments": images});
+        let mut doc = text.to_prosemirror();
+        let content = doc["content"].as_array_mut().expect("документ со списком блоков");
+        content.extend(image_node(images));
+        let body = json!({"comment": doc, "attachments": images});
         self.send_data(
             Site::MangaLib,
             Method::PUT,
@@ -708,6 +714,17 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subscription_record_requires_a_known_notify_value() {
+        for invalid in [json!({}), json!({"notify":null}), json!({"notify":"unknown"})] {
+            assert_eq!(CommentNotify::from_record(&invalid), None);
+        }
+        for (value, expected) in [(json!("0"), false), (json!(true), true)] {
+            let state = CommentNotify::from_record(&json!({"notify": value, "content_id":"12"})).unwrap();
+            assert_eq!((state.notify, state.content_id), (expected, Some(12)));
+        }
+    }
 
     #[test]
     fn targets() {

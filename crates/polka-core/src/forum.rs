@@ -9,6 +9,7 @@ use libsocial::forum::{
 };
 use libsocial::{Client, Error, Page};
 
+use crate::comment_write::CommentSection;
 use crate::comments::Thread;
 use crate::paging::{Busy, Listing, Pending, Section, Ticket};
 
@@ -196,20 +197,8 @@ impl DiscussionStep {
     }
 }
 
-/// Сортировка и номер страницы относятся к дереву, открытому в момент запроса.
-#[derive(Debug)]
-pub struct CommentsRequest {
-    target: Target,
-    sort: CommentSort,
-    page: u32,
-}
-
-impl CommentsRequest {
-    /// Корни и ответы приходят вместе для выбранной темы.
-    pub async fn run(self, client: &Client) -> libsocial::Result<CommentPage> {
-        client.comments(self.target, self.sort, self.page).await
-    }
-}
+/// Страница комментариев одинакова у форума и остальных объектов сайта.
+pub use crate::comment_write::CommentsRequest;
 
 /// Тема и её комментарии грузятся независимо. Лайк и подписка видны после ответа.
 #[derive(Debug, Clone)]
@@ -217,8 +206,7 @@ pub struct DiscussionPage {
     id: u64,
     section: Section<DiscussionDetails>,
     busy: Busy<Action>,
-    thread: Thread,
-    comments_loading: Pending<()>,
+    comments: CommentSection,
 }
 
 impl DiscussionPage {
@@ -228,8 +216,7 @@ impl DiscussionPage {
             id,
             section: Section::new(),
             busy: Busy::new(),
-            thread: Thread::new(Target::Discussion(id), CommentSort::default()),
-            comments_loading: Pending(None),
+            comments: CommentSection::new(Target::Discussion(id), None),
         }
     }
 
@@ -319,37 +306,27 @@ impl DiscussionPage {
 
     /// Дерево хранит корни и ответы со всех прочитанных страниц.
     pub fn thread(&self) -> &Thread {
-        &self.thread
+        self.comments.thread()
+    }
+
+    /// Оболочка форума пользуется той же формой и теми же действиями, что страница тайтла.
+    pub fn comments(&mut self) -> &mut CommentSection {
+        &mut self.comments
     }
 
     /// Смена порядка отзывает запрос и начинает дерево с первой страницы.
     pub fn set_sort(&mut self, sort: CommentSort) {
-        if self.thread.sort != sort {
-            self.thread = Thread::new(Target::Discussion(self.id), sort);
-            self.comments_loading = Pending(None);
-        }
+        self.comments.set_sort(sort);
     }
 
     /// Новая страница ждёт предыдущую, чтобы корни сохранили порядок сервера.
     pub fn next_comments_request(&mut self) -> Option<(Ticket, CommentsRequest)> {
-        let page = self.thread.next_page?;
-        let ticket = self.comments_loading.start(())?;
-        Some((
-            ticket,
-            CommentsRequest {
-                target: self.thread.target,
-                sort: self.thread.sort,
-                page,
-            },
-        ))
+        self.comments.next_comments_request()
     }
 
     /// После ошибки повторится та же страница, после смены сортировки ответ устарел.
     pub fn apply_comments<E>(&mut self, ticket: Ticket, result: Result<CommentPage, E>) -> Result<(), E> {
-        if self.comments_loading.finish(ticket).is_some() {
-            self.thread.add_page(result?);
-        }
-        Ok(())
+        self.comments.apply_comments(ticket, result)
     }
 }
 

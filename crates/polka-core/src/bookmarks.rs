@@ -11,15 +11,7 @@ use libsocial::bookmarks_ext::{
 use libsocial::listing::SortOrder;
 use libsocial::{Bookmark, BookmarkFolder, Client, Error, Page, Site};
 
-use crate::paging::{Listing, Pending, Ticket};
-
-// Повтор DELETE после потери ответа может уже не найти удалённую запись.
-fn deleted(result: libsocial::Result<()>) -> libsocial::Result<()> {
-    match result {
-        Err(Error::NotFound) => Ok(()),
-        other => other,
-    }
-}
+use crate::paging::{Listing, Pending, Ticket, deleted};
 
 /// Запись в папки одного сайта. Полный список после неё читает оболочка.
 #[derive(Debug)]

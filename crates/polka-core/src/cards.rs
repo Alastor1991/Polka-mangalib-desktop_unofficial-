@@ -10,7 +10,7 @@ use libsocial::cards::{
 };
 use libsocial::{Client, Error, Page, Result};
 
-use crate::paging::{Busy, Listing, Pending, Section, Ticket};
+use crate::paging::{Busy, Listing, Pending, Section, Ticket, deleted};
 
 /// Справочник нужен ещё до выбора фильтра каталога.
 #[derive(Debug)]
@@ -322,14 +322,6 @@ impl FolderStep {
             FolderAction::Reorder(ids) => client.reorder_card_folders(&ids).await,
             FolderAction::Move { ids, folder } => client.move_to_card_folder(&ids, folder).await,
         }
-    }
-}
-
-// Повторный DELETE уже удалённой папки подтверждает нужное состояние.
-fn deleted(result: Result<()>) -> Result<()> {
-    match result {
-        Err(Error::NotFound) => Ok(()),
-        other => other,
     }
 }
 

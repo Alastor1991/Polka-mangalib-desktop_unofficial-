@@ -378,6 +378,14 @@ impl<T> Section<T> {
     }
 }
 
+/// Повторное удаление уже достигло цели, если сервер больше не находит запись.
+pub(crate) fn deleted(result: libsocial::Result<()>) -> libsocial::Result<()> {
+    match result {
+        Err(libsocial::Error::NotFound) => Ok(()),
+        other => other,
+    }
+}
+
 /// Записи, над которыми идёт действие. Второе действие над той же записью не
 /// начинается, пока первое не вернулось.
 #[derive(Debug)]
@@ -428,6 +436,11 @@ impl<A> Busy<A> {
             return Some(entry.remove().1);
         }
         None
+    }
+
+    /// Копия экрана возвращает прежние значения записей, для которых ответ ещё в пути.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (u64, &A)> {
+        self.0.iter().map(|(&id, (_, action))| (id, action))
     }
 
     pub(crate) fn contains(&self, id: u64) -> bool {

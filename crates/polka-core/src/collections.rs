@@ -9,7 +9,7 @@ use libsocial::comments::{Vote, Votes};
 use libsocial::{Client, Error, Page};
 
 use crate::comments::toggle_vote;
-use crate::paging::{Busy, Listing, Pending, Section, Ticket};
+use crate::paging::{Busy, Listing, Pending, Section, Ticket, deleted};
 
 /// Условия одной страницы фиксируются до передачи запроса оболочке.
 #[derive(Debug)]
@@ -120,13 +120,6 @@ impl CollectionStep {
             Action::Vote(vote) => client.vote_collection(self.id, vote).await,
             Action::Delete => deleted(client.delete_collection(self.id).await),
         }
-    }
-}
-
-fn deleted(result: libsocial::Result<()>) -> libsocial::Result<()> {
-    match result {
-        Err(Error::NotFound) => Ok(()),
-        other => other,
     }
 }
 

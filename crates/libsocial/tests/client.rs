@@ -940,7 +940,10 @@ async fn comment_subscription_read_and_toggle() {
 
     let c = client(&[&s]);
     let title = CommentWatch::manga(7965);
-    assert!(!c.comment_subscription(title).await.unwrap().notify);
+    assert_eq!(
+        c.comment_subscription(title).await.unwrap(),
+        Some(CommentNotify::default())
+    );
     assert_eq!(
         c.toggle_comment_subscription(title).await.unwrap(),
         Some(CommentNotify {
@@ -949,8 +952,8 @@ async fn comment_subscription_read_and_toggle() {
         })
     );
     let episode = CommentWatch::episode(20591, 105);
-    // Ответ без записи: подписки нет.
-    assert_eq!(c.comment_subscription(episode).await.unwrap(), CommentNotify::default());
+    // Ответ без записи оставляет состояние неизвестным.
+    assert_eq!(c.comment_subscription(episode).await.unwrap(), None);
     let toggled = c.toggle_comment_subscription(episode).await.unwrap().unwrap();
     assert!(toggled.notify);
     assert_eq!(toggled.content_id, Some(105));
@@ -996,7 +999,7 @@ async fn comment_subscription_edge_answers() {
 
     let c = client(&[&s]);
     let chapter = CommentWatch::chapter(7965, 223269);
-    let state = c.comment_subscription(chapter).await.unwrap();
+    let state = c.comment_subscription(chapter).await.unwrap().unwrap();
     assert!(state.notify);
     assert_eq!(state.content_id, Some(223269));
     assert_eq!(c.toggle_comment_subscription(chapter).await.unwrap(), None);
@@ -1085,6 +1088,45 @@ async fn comment_writes() {
     c.edit_comment(9, &Doc::from_plain("правка"), &[]).await.unwrap();
     c.delete_comment(9).await.unwrap();
     c.report_comment(7, "3", "").await.unwrap();
+}
+
+#[tokio::test]
+async fn edit_comment_with_existing_attachment_sends_full_body() {
+    use libsocial::comments::Comment;
+    use libsocial::rich::Doc;
+
+    let s = MockServer::start().await;
+    let attachment = json!({
+        "name": "img-1", "filename": "img-1.jpg", "extension": "jpg",
+        "url": "/img-1.jpg", "previewUrl": "/preview.jpg", "originalUrl": "/original.jpg",
+        "width": 320, "height": 240
+    });
+    let existing: Comment = serde_json::from_value(json!({
+        "id": 9, "comment": "<p>текст</p>", "attachments": [attachment]
+    }))
+    .unwrap();
+    Mock::given(method("PUT"))
+        .and(path("/api/comments/9"))
+        .and(body_json(json!({
+            "comment": {"type": "doc", "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "правка"}]},
+                {"type": "image", "attrs": {"description": "", "images": [{"image": "img-1"}]}}
+            ]},
+            "attachments": [attachment]
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {"id": 9, "comment": "<p>правка</p>"}})))
+        .expect(1)
+        .mount(&s)
+        .await;
+
+    client(&[&s])
+        .edit_comment(
+            existing.id,
+            &Doc::from_plain("правка"),
+            existing.attachments.as_deref().unwrap(),
+        )
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
