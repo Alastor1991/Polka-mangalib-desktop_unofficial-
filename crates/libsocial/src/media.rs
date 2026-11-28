@@ -129,8 +129,9 @@ impl CharacterRole {
 /// Подписка-звёздочка на человека, персонажа, франшизу, издателя, команду.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Favorite {
-    #[serde(default, deserialize_with = "null_default")]
-    pub is_subscribed: bool,
+    /// `None`, если сервер состояние не назвал: считать его выключенным нельзя,
+    /// иначе следующее нажатие отменило бы уже сделанное.
+    pub is_subscribed: Option<bool>,
     #[serde(default, deserialize_with = "null_default")]
     pub source_type: String,
     #[serde(default, deserialize_with = "u64_lenient")]

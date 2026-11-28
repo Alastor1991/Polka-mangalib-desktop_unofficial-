@@ -1,6 +1,7 @@
 //! Поиск и списки людей, команд, персонажей, издателей, франшиз и пользователей.
 //!
-//! Вход для чтения не нужен. Тайтлы этих сущностей отдаёт каталог
+//! Поиск и списки доступны гостю. При запросе отдельной карточки сущности
+//! сервер отвечает гостю 404. Тайтлы этих сущностей отдаёт каталог
 //! (`CatalogFilter::of`), здесь только сами карточки. Что здесь неочевидно:
 //!
 //! - `q` короче двух символов даёт 422, поэтому клиент отказывает заранее;
@@ -181,7 +182,6 @@ impl EntityQuery {
 /// Подписка вошедшего на сущность. Запись подписки в эту область не входит.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Subscription {
-    #[serde(default, deserialize_with = "null_default")]
     pub is_subscribed: bool,
     #[serde(default)]
     pub source_type: Option<String>,
@@ -233,7 +233,7 @@ pub struct EntityCard {
     pub alt_name: Option<String>,
     #[serde(default, deserialize_with = "null_default")]
     pub cover: Option<Cover>,
-    #[serde(default, deserialize_with = "null_default")]
+    #[serde(default, deserialize_with = "crate::serde_util::opt_lenient")]
     pub subscription: Option<Subscription>,
     #[serde(default, deserialize_with = "lenient_vec")]
     pub stats: Vec<Stat>,

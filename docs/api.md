@@ -308,7 +308,7 @@ POST /api/favorites/bulk          {"source_type": "character"|"people", "ids": [
 
 - Избранное списком – вкладки профиля «Команды», «Люди», «Персонажи», «Франшизы», «Издатели». Строка – `{is_subscribed, source_id, source_type, relation}`, в `relation` карточка сущности. Тайтлов в избранном нет: `source_type=manga` сервер отвергает с 422. Чужое избранное на проверенном профиле ответило 403, своё отдаётся.
 - `favorites/bulk` сайт шлёт со страницы подборки: отмеченные карточки, `source_type` – вид подборки (`character` или `people`). Вживую 28 ноября: отвечает `toast` «Элементы успешно добавлены…», люди сразу появляются в списке избранного, а одиночное чтение `GET /favorites/{type}/{id}` ещё несколько минут отдаёт прежнее `is_subscribed: false`: оно кэшируется. После переключателя `POST /favorites` одиночное чтение свежее. Снимают звёздочку по одному тем же переключателем.
-- Звёздочка-переключатель вживую проверена 28 ноября: ответ – новое состояние `{is_subscribed, source_type, source_id}`. Карточка человека (`/people/{slug_url}`) отдаёт то же состояние в `subscription`.
+- Звёздочка-переключатель вживую проверена 28 ноября: ответ – новое состояние `{is_subscribed, source_type, source_id}`. Ответ без `is_subscribed` клиент не считает выключенной звёздочкой: `Favorite::is_subscribed` – `Option<bool>`, и без значения состояние неизвестно. Карточка человека (`/people/{slug_url}`) отдаёт то же состояние в `subscription`.
 - Одну озвучку гостю сервер не отдаёт (500, клиент тогда отказывает до запроса), с входом она та же, что строка списка.
 
 - Карточка тайтла принимает много `fields[]` сверх описанных выше: `background`, `views`, `publisher`, `franchise`, `metadata` (`close_comments`, `count`), `chap_count` (даёт `items_count`), `translation_quality_rating`, у аниме `time`, `shiki_rate`, `episodesSchedule`. Своя оценка по скриптам сайта приходит в `rating.user` (`0` – не оценивал), но вживую 28 ноября у оценённого тайтла там был `0` (см. ниже).
@@ -387,7 +387,7 @@ POST /api/tickets   {"ticket_type": "genre_tag_mismatch", "media_id": 7965, "med
 
 ## Каталог, справочник, ленты и поиск
 
-Код: `crates/libsocial/src/catalog.rs` (фильтр и сортировки), `catalog_constants.rs` (справочник формы), `feeds.rs` (главная, обновления, топ, новости), `search.rs` (люди, команды, персонажи, издатели, франшизы, пользователи). Чтение работает без входа, кроме `user-latest-updates`.
+Код: `crates/libsocial/src/catalog.rs` (фильтр и сортировки), `catalog_constants.rs` (справочник формы), `feeds.rs` (главная, обновления, топ, новости), `search.rs` (люди, команды, персонажи, издатели, франшизы, пользователи). Чтение работает без входа, кроме `user-latest-updates` (клиент отказывает гостю до запроса) и карточки одной сущности (гостю 404); поиск и списки сущностей гостю доступны.
 
 ```http
 GET /api/manga?site_id[]=1&page=1&q=…&sort_by=…&sort_type=…&fields[]=rate&fields[]=rate_avg&genres[]=34&…   MangaLib, SlashLib, RanobeLib, HentaiLib

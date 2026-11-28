@@ -1496,7 +1496,7 @@ async fn user_uploads_favorites_premium_voice() {
 
     let favorites = c.favorites_list(1001, EntityKind::Team, " кот ", 1).await.unwrap();
     let first: &FavoriteEntry = &favorites.items[0];
-    assert!(first.favorite.is_subscribed);
+    assert_eq!(first.favorite.is_subscribed, Some(true));
     assert_eq!(first.relation.as_ref().unwrap().name, "Команда");
     c.favorites_bulk(EntityKind::Character, &[]).await.unwrap();
     assert!(matches!(

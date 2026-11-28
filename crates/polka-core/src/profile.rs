@@ -304,22 +304,28 @@ impl Favorites {
 
     /// Запрос завершён даже при странном ответе. Запись для обновления определяет
     /// запрос, поэтому ответ с чужим id или видом не затронет соседнюю звёздочку.
+    /// Ответ без `is_subscribed` состояния не сообщает: список перечитывается.
     pub fn done(&mut self, ticket: Ticket, favorite: Favorite) {
         let Some((kind, id)) = self.end(ticket) else { return };
         if favorite.source_id != id || (!favorite.source_type.is_empty() && favorite.source_type != kind.model()) {
             return;
         }
-        if !favorite.is_subscribed {
-            if self.kind == kind {
+        if self.kind != kind {
+            return;
+        }
+        match favorite.is_subscribed {
+            None => self.reload(),
+            Some(false) => {
                 if self.list.is_loading() {
                     self.removed_since_request.insert(id);
                 }
                 self.list.remove(|f| f.favorite.source_id == id);
             }
-        } else if self.kind == kind
-            && let Some(f) = self.list.find_mut(|f| f.favorite.source_id == id)
-        {
-            f.favorite = favorite;
+            Some(true) => {
+                if let Some(f) = self.list.find_mut(|f| f.favorite.source_id == id) {
+                    f.favorite = favorite;
+                }
+            }
         }
     }
 
@@ -869,10 +875,24 @@ mod tests {
 
     fn unsubscribed(kind: EntityKind, source_id: u64) -> Favorite {
         Favorite {
-            is_subscribed: false,
+            is_subscribed: Some(false),
             source_type: kind.model().into(),
             source_id,
         }
+    }
+
+    #[test]
+    fn unknown_favorite_state_requires_list_reload() {
+        let mut f = Favorites::new(1, EntityKind::People);
+        let rows = || favorite_rows(EntityKind::People, &[7]);
+        let first = f.next_request().unwrap();
+        f.apply::<()>(first.ticket(), Ok(rows())).unwrap();
+        let toggle = f.begin(7).unwrap();
+        f.done(toggle, serde_json::from_value(json!({"source_id": 7})).unwrap());
+        assert!(f.begin(7).is_none());
+        let fresh = f.next_request().unwrap();
+        f.apply::<()>(fresh.ticket(), Ok(rows())).unwrap();
+        assert!(f.begin(7).is_some());
     }
 
     #[test]
@@ -978,12 +998,13 @@ mod tests {
         copy.done(own, unsubscribed(EntityKind::People, 7));
         assert!(copy.is_busy(7));
         let subscribed = Favorite {
-            is_subscribed: true,
+            is_subscribed: Some(true),
             source_id: 7,
             ..Default::default()
         };
         copy.done(retry, subscribed);
-        assert!(!copy.is_busy(7) && copy.items()[0].favorite.is_subscribed);
+        assert!(!copy.is_busy(7));
+        assert_eq!(copy.items()[0].favorite.is_subscribed, Some(true));
     }
 
     fn profile() -> UserProfile {

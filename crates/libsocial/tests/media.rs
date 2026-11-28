@@ -115,11 +115,12 @@ async fn title_writes() {
         .await
         .unwrap();
     assert_eq!(subs.len(), 1);
-    assert!(
+    assert_eq!(
         c.toggle_favorite(EntityKind::People, 93024)
             .await
             .unwrap()
-            .is_subscribed
+            .is_subscribed,
+        Some(true)
     );
     let other: libsocial::models::TitleShort =
         serde_json::from_value(json!({"id": 1283, "name": "Fire Punch", "slug_url": "1283--fire-punch", "site": 1}))

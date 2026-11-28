@@ -749,6 +749,9 @@ impl Client {
     /// Обновления тайтлов из закладок пользователя. Нужен вход. Какие закладки
     /// считаются, задаёт настройка `latest_updates` аккаунта.
     pub async fn user_latest_updates(&self, site: Site, page: u32) -> Result<Page<FeedTitle>> {
+        if !self.is_logged_in().await {
+            return Err(Error::Unauthorized);
+        }
         self.feed_page(site, "user-latest-updates", &[("page", page.max(1).to_string())])
             .await
     }

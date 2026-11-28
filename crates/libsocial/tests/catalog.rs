@@ -356,9 +356,9 @@ async fn latest_updates_of_anime_page_by_links_next() {
 #[tokio::test]
 async fn user_updates_need_login() {
     let server = MockServer::start().await;
-    mount(&server, "user-latest-updates", ResponseTemplate::new(401)).await;
     let result = client(&server).user_latest_updates(Site::MangaLib, 1).await;
     assert!(matches!(result, Err(Error::Unauthorized)));
+    assert!(server.received_requests().await.unwrap().is_empty());
 }
 
 #[tokio::test]
