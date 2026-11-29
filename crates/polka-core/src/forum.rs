@@ -309,7 +309,8 @@ impl DiscussionPage {
         self.comments.thread()
     }
 
-    /// Оболочка форума пользуется той же формой и теми же действиями, что страница тайтла.
+    /// Комментарии темы с записью: та же форма и те же действия, что у любой страницы
+    /// на `CommentSection`.
     pub fn comments(&mut self) -> &mut CommentSection {
         &mut self.comments
     }
