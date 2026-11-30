@@ -98,7 +98,16 @@ impl Sync {
     pub fn push(&self, mark: Mark) {
         let saved = serde_json::to_string(&mark)
             .map_err(anyhow::Error::from)
-            .and_then(|json| self.db.push_mark(&mark.key(), &json));
+            .and_then(|json| match &mark {
+                Mark::Place {
+                    site: Site::RanobeLib,
+                    place,
+                    ..
+                } if place.progress.is_none() => {
+                    self.db.push_mark_keeping_place(&mark.key(), &json, Some(place.item_id))
+                }
+                _ => self.db.push_mark(&mark.key(), &json),
+            });
         match saved {
             Ok(()) => self.wake.notify_one(),
             Err(e) => eprintln!("не удалось запомнить отметку для сайта: {e:#}"),
@@ -187,9 +196,22 @@ async fn send(client: &Client, key: &str, mark: &Mark, created_at: u64) -> libso
             if !ours && updated.is_some_and(|t| t > created_at + CLOCK_SKEW) {
                 return Ok(());
             }
-            if bookmark.item_id == Some(place.item_id) && bookmark.progress == place.progress {
+            // Без progress сервер оставляет абзац даже при смене главы. В той же главе
+            // автоотметка бережёт прежнее место, а в новой открывает первый абзац.
+            let ranobe_start = site.is_ranobe() && place.progress.is_none();
+            if bookmark.item_id == Some(place.item_id) && (ranobe_start || bookmark.progress == place.progress) {
                 return Ok(());
             }
+            let first;
+            let place = if ranobe_start {
+                first = Place {
+                    progress: Some("1".into()),
+                    ..place.clone()
+                };
+                &first
+            } else {
+                place
+            };
             let saved = client.set_bookmark(*site, slug, bookmark.status, Some(place)).await?;
             if let Some(t) = saved.updated_secs() {
                 own_writes()
@@ -327,6 +349,78 @@ mod tests {
             ..Default::default()
         })
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn ranobe_start_keeps_server_paragraph_only_in_same_chapter() {
+        let server = MockServer::start().await;
+        for slug in ["same", "next"] {
+            Mock::given(method("GET"))
+                .and(path(format!("/api/manga/{slug}/bookmark")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "data": {"id": 8, "item_id": 1, "status": 4, "progress": "3"}
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        // В первой книге по-прежнему открыта глава 1. Во второй перешли ко второй главе.
+        Mock::given(method("POST"))
+            .and(path("/api/bookmarks"))
+            .and(body_partial_json(json!({"media_slug": "same"})))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/bookmarks"))
+            .and(body_partial_json(
+                json!({"media_slug": "next", "bookmark": {"item_id": 2, "progress":"1", "status":4}}),
+            ))
+            .respond_with(bookmark("2020-01-01T00:00:00Z"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let db = Db::in_memory().unwrap();
+        let sync = Sync::detached(db.clone());
+        for (slug, item_id) in [("same", 1), ("next", 2)] {
+            sync.push(Mark::Place {
+                site: Site::RanobeLib,
+                slug: slug.into(),
+                place: Place {
+                    progress: None,
+                    ..place(item_id)
+                },
+            });
+        }
+        flush(&test_client(&server), &db).await;
+        assert!(db.pending_marks(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn ranobe_start_keeps_queued_paragraph_only_in_same_chapter() {
+        let db = Db::in_memory().unwrap();
+        let sync = Sync::detached(db.clone());
+        let mark = |item, paragraph: Option<&str>| Mark::Place {
+            site: Site::RanobeLib,
+            slug: "book".into(),
+            place: Place {
+                progress: paragraph.map(str::to_owned),
+                ..place(item)
+            },
+        };
+        let queued = || {
+            let rows = db.pending_marks(10).unwrap();
+            assert_eq!(rows.len(), 1);
+            serde_json::from_str::<Mark>(&rows[0].1).unwrap()
+        };
+        sync.push(mark(1, Some("3")));
+        sync.push(mark(1, None));
+        assert_eq!(queued(), mark(1, Some("3")));
+        sync.push(mark(2, None));
+        assert_eq!(queued(), mark(2, None));
+        sync.push(mark(2, Some("5")));
+        assert_eq!(queued(), mark(2, Some("5")));
     }
 
     #[tokio::test]

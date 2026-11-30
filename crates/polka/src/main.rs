@@ -30,6 +30,7 @@ fn main() -> Result<()> {
         Some("whoami") => runtime.block_on(login::cli_whoami()),
         Some("doctor") => runtime.block_on(doctor::run()),
         Some("download") => runtime.block_on(cli::download(&args[1..])),
+        Some("export-epub") => cli::export_epub(&args[1..]),
         // Отладка: сырой ответ API, `polka dev-get animelib episodes/123`.
         Some("dev-get") => runtime.block_on(doctor::dev_get(&args[1..])),
         Some("-h" | "--help" | "help") => {
@@ -56,7 +57,8 @@ fn print_help() {
          polka whoami               показать, под кем выполнен вход\n\
          polka doctor               проверить доступ к API, картинкам и видео\n\
          polka download <сайт> <slug> [от-до]  скачать главы или серии\n\
-         \x20                          сайты: mangalib, slashlib, hentailib, animelib\n\
+         \x20                          сайты: mangalib, slashlib, ranobelib, hentailib, animelib\n\
+         polka export-epub <slug> <файл.epub>  собрать книгу из скачанных глав ранобэ\n\
          polka dev-get <сайт> <путь> [ключ=значение…]  сырой ответ API, для отладки\n\n\
          Переменные окружения:\n  \
          POLKA_INTERFACE  сетевой интерфейс для запросов (например enp4s0)\n  \

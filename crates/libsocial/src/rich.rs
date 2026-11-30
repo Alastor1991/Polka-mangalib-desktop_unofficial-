@@ -5,6 +5,15 @@
 
 use serde_json::{Value, json};
 
+/// Ссылка из текста сайта для внешней читалки. Относительные адреса ведут на сайт.
+pub fn web_link(base: &str, href: &str) -> Option<String> {
+    if href.trim().is_empty() {
+        return None;
+    }
+    let url = url::Url::parse(base).ok()?.join(href).ok()?;
+    matches!(url.scheme(), "http" | "https" | "mailto").then(|| url.into())
+}
+
 /// Документ: последовательность блоков.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Doc {

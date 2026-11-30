@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use futures::{StreamExt, TryStreamExt};
-use libsocial::models::{PlayerKind, image_format};
+use libsocial::models::{PageImage, PlayerKind, image_format};
+use libsocial::ranobe::RanobeChapter;
 use libsocial::{Client, Site};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
@@ -152,7 +153,7 @@ impl Downloader {
     /// чтобы библиотека открывалась без сети. Возвращает `false`, если задание уже
     /// скачано, качается или ждёт в очереди.
     pub fn enqueue(&self, title: &TitleRow, label: &str, job: Job) -> Result<bool> {
-        refuse_ranobe(title.site)?;
+        check_job(title.site, &job)?;
         self.db.upsert_title(title)?;
         let meta = self.library.title_dir(title.site, &title.slug).join("title.json");
         if !meta.is_file()
@@ -195,7 +196,9 @@ impl Downloader {
     /// Ставит пачку заданий одного тайтла одной транзакцией. Возвращает, сколько
     /// добавлено. Вызывать вне потока интерфейса: запись идёт синхронно.
     pub fn enqueue_many(&self, title: &TitleRow, jobs: Vec<(String, Job)>) -> Result<usize> {
-        refuse_ranobe(title.site)?;
+        for (_, job) in &jobs {
+            check_job(title.site, job)?;
+        }
         self.db.upsert_title(title)?;
         let meta = self.library.title_dir(title.site, &title.slug).join("title.json");
         if !meta.is_file()
@@ -393,7 +396,7 @@ impl Downloader {
         self.ensure_cover(row.site, &row.slug).await;
 
         let result = match serde_json::from_str::<Job>(&row.job) {
-            Ok(job @ Job::Chapter { .. }) => self.chapter(&row, &job, &stop).await,
+            Ok(job @ (Job::Chapter { .. } | Job::RanobeChapter { .. })) => self.chapter(&row, &job, &stop).await,
             Ok(job @ Job::Episode { .. }) => self.episode(&row, &job, &stop).await,
             Err(e) => Err(anyhow!("испорченное задание: {e}")),
         };
@@ -449,36 +452,78 @@ impl Downloader {
     }
 
     async fn chapter(&self, row: &DownloadRow, job: &Job, stop: &Arc<AtomicBool>) -> Result<Outcome> {
-        let Job::Chapter {
-            volume,
-            number,
-            branch_id,
-            ..
-        } = job
-        else {
-            unreachable!("вызывается только для глав");
-        };
         let dir = PathBuf::from(&row.path);
         if library::chapter_complete(&dir) {
             return Ok(Outcome::Done);
         }
         tokio::fs::create_dir_all(&dir).await?;
-        let content = self
-            .client
-            .chapter_pages_by(row.site, &row.slug, volume, number, *branch_id)
-            .await
-            .context("список страниц")?;
-        if content.pages.is_empty() {
-            return Err(anyhow!("в главе нет страниц"));
-        }
-        let total = content.pages.len() as u64;
+        let marker = dir.join(CHAPTER_MARKER);
+        let images: Vec<ChapterImage> = match job {
+            Job::Chapter {
+                volume,
+                number,
+                branch_id,
+                ..
+            } => {
+                let content = self
+                    .client
+                    .chapter_pages_by(row.site, &row.slug, volume, number, *branch_id)
+                    .await
+                    .context("список страниц")?;
+                if content.pages.is_empty() {
+                    return Err(anyhow!("в главе нет страниц"));
+                }
+                let data = serde_json::json!({
+                    "volume": volume, "number": number, "name": content.name,
+                    "branch_id": branch_id, "pages": content.pages.len(),
+                });
+                tokio::fs::write(part_path(&marker), serde_json::to_vec_pretty(&data)?).await?;
+                content.pages.into_iter().map(ChapterImage::Page).collect()
+            }
+            Job::RanobeChapter {
+                volume,
+                number,
+                branch_id,
+                item_id,
+                ..
+            } => {
+                let data = self
+                    .client
+                    .ranobe_chapter_data(&row.slug, volume, number, *branch_id)
+                    .await
+                    .context("текст главы")?;
+                let chapter = RanobeChapter::from_value(&data)?;
+                chapter.check_item_id(*item_id)?;
+                let urls = chapter.image_urls();
+                let part = part_path(&marker);
+                // Переводчик мог поменять иллюстрации между попытками загрузки.
+                // Номер файла можно использовать повторно, пока по нему тот же URL.
+                match tokio::fs::read(&part).await {
+                    Ok(bytes) => {
+                        let old = RanobeChapter::from_value(&serde_json::from_slice(&bytes)?)?;
+                        for (i, url) in old.image_urls().iter().enumerate() {
+                            if urls.get(i) != Some(url)
+                                && let Some(page) = library::find_page(&dir, i)
+                            {
+                                tokio::fs::remove_file(page).await?;
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
+                write_file(&part, &serde_json::to_vec_pretty(&data)?).await?;
+                urls.into_iter().map(ChapterImage::Illustration).collect()
+            }
+            Job::Episode { .. } => unreachable!("вызывается только для глав"),
+        };
+        let total = images.len() as u64;
         let done = Arc::new(std::sync::atomic::AtomicU64::new(0));
         self.report(row, 0, total);
 
         // Задачи страниц владеют всем, что им нужно: так их можно гонять параллельно
         // внутри фоновой задачи без споров о временах жизни.
-        let jobs: Vec<_> = content
-            .pages
+        let jobs: Vec<_> = images
             .into_iter()
             .enumerate()
             .map(|(i, page)| {
@@ -492,11 +537,13 @@ impl Downloader {
                         return Ok::<bool, anyhow::Error>(false);
                     }
                     if library::find_page(&dir, i).is_none() {
-                        let bytes = this
-                            .client
-                            .fetch_page(row.site, &page, &this.image_server)
-                            .await
-                            .with_context(|| format!("страница {}", i + 1))?;
+                        let bytes = match page {
+                            ChapterImage::Page(page) => {
+                                this.client.fetch_page(row.site, &page, &this.image_server).await
+                            }
+                            ChapterImage::Illustration(url) => this.client.fetch_bytes(row.site, &url).await,
+                        }
+                        .with_context(|| format!("картинка {}", i + 1))?;
                         // Расширение по содержимому: сервер сжатия отдаёт JPEG под именем .png.
                         let ext = image_format(&bytes)
                             .ok_or_else(|| anyhow!("страница {}: сервер вернул не картинку", i + 1))?;
@@ -516,14 +563,7 @@ impl Downloader {
             return Ok(Outcome::Stopped);
         }
         // Отметка пишется последней: по ней читалка понимает, что глава целая.
-        let marker = serde_json::json!({
-            "volume": volume,
-            "number": number,
-            "name": content.name,
-            "branch_id": branch_id,
-            "pages": total,
-        });
-        write_file(&dir.join(CHAPTER_MARKER), &serde_json::to_vec_pretty(&marker)?).await?;
+        tokio::fs::rename(part_path(&marker), marker).await?;
         Ok(Outcome::Done)
     }
 
@@ -678,6 +718,11 @@ impl Downloader {
     }
 }
 
+enum ChapterImage {
+    Page(PageImage),
+    Illustration(String),
+}
+
 enum Outcome {
     Done,
     Stopped,
@@ -718,12 +763,13 @@ fn subtitle_ext(format: &str) -> &str {
     }
 }
 
-/// Главы ранобэ – текст, а задание на главу качает картинки страниц. Пока задания
-/// для текста нет (docs/roadmap.md), такое задание упало бы на запросе страниц.
-fn refuse_ranobe(site: Site) -> Result<()> {
-    if site.is_ranobe() {
-        anyhow::bail!("скачивание ранобэ пока не поддерживается");
-    }
+fn check_job(site: Site, job: &Job) -> Result<()> {
+    let matches = match job {
+        Job::Chapter { .. } => !site.is_ranobe() && !site.is_anime(),
+        Job::RanobeChapter { .. } => site.is_ranobe(),
+        Job::Episode { .. } => site.is_anime(),
+    };
+    anyhow::ensure!(matches, "вид задания не подходит сайту {}", site.name());
     Ok(())
 }
 
@@ -1046,15 +1092,149 @@ mod job_tests {
             .collect()
     }
 
+    fn ranobe_job() -> Job {
+        Job::RanobeChapter {
+            chapter_id: 10,
+            volume: "1".into(),
+            number: "1".into(),
+            branch_id: Some(7),
+            item_id: Some(12),
+            item_number: Some(1),
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread")]
-    async fn ranobe_is_refused() {
-        let e = env("ranobe").await;
-        let err = e
-            .downloader
-            .enqueue(&title(Site::RanobeLib, MANGA), "Глава 1", chapter_job())
-            .unwrap_err();
-        assert!(err.to_string().contains("ранобэ"), "{err}");
+    async fn mismatched_jobs_leave_queue_and_title_alone() {
+        let e = env("wrong-site").await;
+        for (site, valid, wrong) in [
+            (Site::RanobeLib, ranobe_job(), chapter_job()),
+            (Site::MangaLib, chapter_job(), ranobe_job()),
+            (Site::AnimeLib, episode_job(), ranobe_job()),
+        ] {
+            let title = title(site, MANGA);
+            assert!(e.downloader.enqueue(&title, "", wrong.clone()).is_err());
+            assert!(
+                e.downloader
+                    .enqueue_many(&title, vec![(String::new(), valid), (String::new(), wrong)])
+                    .is_err()
+            );
+            assert!(e.db.title(site, MANGA).unwrap().is_none());
+        }
         assert!(e.db.downloads().unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ranobe_resumes_images_and_commits_raw_data_last() {
+        use wiremock::matchers::query_param;
+
+        let e = env("ranobe").await;
+        let site = Site::RanobeLib;
+        let job = ranobe_job();
+        let item = job.item_key();
+        let dir = e.library.job_path(site, MANGA, &job);
+        assert!(dir.ends_with("ranobelib/1--test/v1-c1-b7-10"));
+        assert_eq!(item, "c10-b7");
+        let data = |images: &[usize]| {
+            let mut html = String::from("<p>Начало</p>");
+            for image in images {
+                html += &format!(r#"<img src="{}/illus/{image}.png">"#, e.server.uri());
+            }
+            json!({"id":12,"volume":"1","number":"1","branch_id":7,"content":html,"extra_field":"оставить"})
+        };
+        let before = data(&[1, 2, 3]);
+        let after = data(&[1, 4, 1]);
+        let endpoint = || {
+            Mock::given(method("GET"))
+                .and(path(format!("/api/manga/{MANGA}/chapter")))
+                .and(header("site-id", "3"))
+                .and(query_param("branch_id", "7"))
+                .and(query_param("volume", "1"))
+                .and(query_param("number", "1"))
+        };
+        endpoint()
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":before})))
+            .up_to_n_times(1)
+            .expect(1)
+            .with_priority(1)
+            .mount(&e.server)
+            .await;
+        endpoint()
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":after})))
+            .expect(1)
+            .mount(&e.server)
+            .await;
+        for i in [1, 2, 4] {
+            Mock::given(path(format!("/illus/{i}.png")))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg(i)))
+                .expect(1)
+                .mount(&e.server)
+                .await;
+        }
+        // Третья картинка из первой версии главы отдаёт 404.
+        e.downloader
+            .enqueue_many(&title(site, MANGA), vec![("Глава 1".into(), job)])
+            .unwrap();
+        wait_state(&e.db, site, MANGA, &item, DownloadState::Failed).await;
+        assert!(!library::chapter_complete(&dir));
+        assert_eq!(std::fs::read(dir.join("0002.jpg")).unwrap(), jpeg(2));
+
+        e.downloader.resume(site, MANGA, &item).unwrap();
+        let row = wait_state(&e.db, site, MANGA, &item, DownloadState::Done).await;
+        assert_eq!((row.done, row.total), (2, 2));
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(dir.join(CHAPTER_MARKER)).unwrap()).unwrap(),
+            after
+        );
+        assert_eq!(std::fs::read(dir.join("0002.jpg")).unwrap(), jpeg(4));
+        assert!(!part_path(&dir.join(CHAPTER_MARKER)).exists());
+        e.server.verify().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ranobe_rejects_another_translation_under_same_number() {
+        let e = env("ranobe-changed-id").await;
+        let site = Site::RanobeLib;
+        let job = ranobe_job();
+        let item = job.item_key();
+        let dir = e.library.job_path(site, MANGA, &job);
+        let data = json!({"id":13,"volume":"1","number":"1","branch_id":7,"content":"<p>Другой перевод</p>"});
+        Mock::given(path(format!("/api/manga/{MANGA}/chapter")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":data})))
+            .mount(&e.server)
+            .await;
+        e.downloader.enqueue(&title(site, MANGA), "Глава 1", job).unwrap();
+        wait_for(&e.db, site, MANGA, &item, |row| {
+            row.is_some_and(|r| matches!(r.state, DownloadState::Failed | DownloadState::Done))
+        })
+        .await;
+        let row = e.db.download(site, MANGA, &item).unwrap().unwrap();
+        assert_eq!(row.state, DownloadState::Failed);
+        assert!(row.error.unwrap().contains("перевод 13 вместо 12"));
+        assert!(!dir.join(CHAPTER_MARKER).exists());
+        assert!(!part_path(&dir.join(CHAPTER_MARKER)).exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ranobe_without_illustrations_is_complete() {
+        let e = env("ranobe-text").await;
+        let data = json!({"id":12,"content":"<p>Глава без картинок</p>"});
+        Mock::given(path(format!("/api/manga/{MANGA}/chapter")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":data})))
+            .mount(&e.server)
+            .await;
+        let job = ranobe_job();
+        let item = job.item_key();
+        e.downloader
+            .enqueue(&title(Site::RanobeLib, MANGA), "Глава 1", job)
+            .unwrap();
+        let row = wait_state(&e.db, Site::RanobeLib, MANGA, &item, DownloadState::Done).await;
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(
+                &std::fs::read(Path::new(&row.path).join(CHAPTER_MARKER)).unwrap()
+            )
+            .unwrap(),
+            data
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -33,6 +33,17 @@ pub enum Job {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         item_id: Option<u64>,
     },
+    RanobeChapter {
+        chapter_id: u64,
+        volume: String,
+        number: String,
+        branch_id: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item_id: Option<u64>,
+        /// Порядок из списка глав. Нужен для закладки при чтении без сети.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        item_number: Option<u64>,
+    },
     Episode {
         episode_id: u64,
         player_id: u64,
@@ -53,6 +64,22 @@ impl Job {
         }
     }
 
+    /// Выбирает задание для текста или страниц по сайту тайтла.
+    pub fn chapter_for(site: Site, chapter: &Chapter, branch_id: Option<u64>) -> Job {
+        if site.is_ranobe() {
+            Job::RanobeChapter {
+                chapter_id: chapter.id,
+                volume: chapter.volume.clone(),
+                number: chapter.number.clone(),
+                branch_id,
+                item_id: chapter.branch(branch_id).map(|b| b.id),
+                item_number: chapter.item_number,
+            }
+        } else {
+            Self::chapter(chapter, branch_id)
+        }
+    }
+
     pub fn episode(episode: &Episode, player: &Player, max_quality: u64) -> Job {
         Job::Episode {
             episode_id: episode.id,
@@ -68,6 +95,9 @@ impl Job {
         match self {
             Job::Chapter {
                 chapter_id, branch_id, ..
+            }
+            | Job::RanobeChapter {
+                chapter_id, branch_id, ..
             } => chapter_key(*chapter_id, *branch_id),
             Job::Episode { episode_id, .. } => episode_key(*episode_id),
         }
@@ -77,7 +107,9 @@ impl Job {
     pub fn sort(&self) -> f64 {
         let num = |s: &str| s.parse::<f64>().unwrap_or(0.0);
         match self {
-            Job::Chapter { volume, number, .. } => num(volume) * 10_000.0 + num(number),
+            Job::Chapter { volume, number, .. } | Job::RanobeChapter { volume, number, .. } => {
+                num(volume) * 10_000.0 + num(number)
+            }
             Job::Episode { season, number, .. } => num(season) * 10_000.0 + num(number),
         }
     }
@@ -117,6 +149,13 @@ impl Library {
             // В имени и номер главы для человека, и её id: на сайте бывают две
             // разные главы с одинаковыми томом и номером.
             Job::Chapter {
+                chapter_id,
+                volume,
+                number,
+                branch_id,
+                ..
+            }
+            | Job::RanobeChapter {
                 chapter_id,
                 volume,
                 number,
@@ -259,11 +298,15 @@ fn write_cbz(series: &str, first: &ExportChapter, chapters: &[ExportChapter], tm
     Ok(())
 }
 
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+pub(crate) fn xml_escape(s: &str) -> String {
+    s.replace(
+        |c: char| !matches!(c, '\t' | '\n' | '\r' | ' '..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..),
+        "�",
+    )
+    .replace('&', "&amp;")
+    .replace('<', "&lt;")
+    .replace('>', "&gt;")
+    .replace('"', "&quot;")
 }
 
 /// Делает строку безопасной для имени файла: без разделителей путей и точек в начале.

@@ -30,6 +30,7 @@ pub enum Msg {
 impl DownloadsView {
     pub fn reload(&mut self, ctx: &Ctx) {
         self.rows = ctx.db.downloads().unwrap_or_default();
+        self.rows.retain(|row| !row.site.is_ranobe());
         self.elsewhere = !ctx.downloader.is_active();
         for r in &self.rows {
             let key = (r.site, r.slug.clone());
@@ -42,6 +43,9 @@ impl DownloadsView {
     }
 
     pub fn on_event(&mut self, e: &DownloadEvent, ctx: &Ctx) {
+        if e.site.is_ranobe() {
+            return;
+        }
         match self
             .rows
             .iter_mut()

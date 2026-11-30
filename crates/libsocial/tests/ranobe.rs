@@ -97,6 +97,23 @@ async fn chapter_request_sends_site_3_and_branch() {
 }
 
 #[tokio::test]
+async fn chapter_from_list_rejects_a_different_translation() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/manga/14841--novel/chapter"))
+        .and(query_param("branch_id", "9823"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(fixture("ranobe_chapter_html.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let listed = serde_json::from_value(fixture("ranobe_chapters.json")["data"][0].clone()).unwrap();
+    let err = client(&server)
+        .ranobe_chapter_of("14841--novel", &listed, Some(9823))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("перевод 2089142 вместо 2066341"));
+}
+
+#[tokio::test]
 async fn chapter_without_branch_omits_parameter() {
     let server = MockServer::start().await;
     Mock::given(path("/api/manga/1--n/chapter"))

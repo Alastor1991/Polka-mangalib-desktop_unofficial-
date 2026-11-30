@@ -16,14 +16,9 @@ use polka_core::titles::{pick_branch, title_row};
 /// `polka download <сайт> <slug> [от-до]`: ставит главы или серии в очередь и ждёт.
 pub async fn download(args: &[String]) -> Result<()> {
     let [site, slug, rest @ ..] = args else {
-        bail!("использование: polka download <mangalib|slashlib|hentailib|animelib> <slug> [от-до]");
+        bail!("использование: polka download <mangalib|slashlib|hentailib|ranobelib|animelib> <slug> [от-до]");
     };
     let site = Site::from_key(site).with_context(|| format!("неизвестный сайт {site}"))?;
-    if site.is_ranobe() {
-        // Загрузчик пока умеет только главы-картинки и серии. Текст ранобэ клиент API
-        // уже разбирает, задание для него ещё не написано (docs/roadmap.md).
-        bail!("скачивание ранобэ пока не поддерживается");
-    }
     let range = rest.first().map(|r| parse_range(r)).transpose()?;
 
     let config = Config::load()?;
@@ -64,9 +59,9 @@ pub async fn download(args: &[String]) -> Result<()> {
     }
     println!("В очереди: {waiting}, уже скачано или ждёт: {}", jobs.len() - waiting);
 
-    while has_pending(&db, site, slug)? {
+    while has_pending(&db, site, &title.slug)? {
         match tokio::time::timeout(std::time::Duration::from_secs(5), events.recv()).await {
-            Ok(Ok(e)) if e.slug == *slug => match e.state {
+            Ok(Ok(e)) if e.site == site && e.slug == title.slug => match e.state {
                 DownloadState::Running if e.total > 0 => {
                     eprint!(
                         "\r{:<14} {:>6}/{:<6}",
@@ -84,7 +79,7 @@ pub async fn download(args: &[String]) -> Result<()> {
             _ => {}
         }
     }
-    let rows = db.downloads_for(site, slug)?;
+    let rows = db.downloads_for(site, &title.slug)?;
     let failed = rows.iter().filter(|r| r.state == DownloadState::Failed).count();
     let done = rows.iter().filter(|r| r.state == DownloadState::Done).count();
     println!(
@@ -101,7 +96,7 @@ fn has_pending(db: &Db, site: Site, slug: &str) -> Result<bool> {
         .any(|r| matches!(r.state, DownloadState::Queued | DownloadState::Running)))
 }
 
-/// Для глав прогресс в страницах, для видео в байтах.
+/// Для глав считаем картинки, для видео байты.
 fn human(n: u64, site: Site) -> String {
     if site.is_anime() {
         format!("{}М", n >> 20)
@@ -147,7 +142,7 @@ async fn manga_jobs(
             locked += 1;
             continue;
         }
-        jobs.push((chapter.title(), Job::chapter(chapter, branch)));
+        jobs.push((chapter.title(), Job::chapter_for(site, chapter, branch)));
     }
     if locked > 0 {
         println!("Закрытых глав (ранний доступ или платные) пропущено: {locked}");
@@ -199,4 +194,17 @@ async fn anime_jobs(
         }
     }
     Ok(jobs)
+}
+
+/// Собирает скачанные главы, даже когда сеть недоступна.
+pub fn export_epub(args: &[String]) -> Result<()> {
+    let [slug, output] = args else {
+        bail!("использование: polka export-epub <slug> <файл.epub>");
+    };
+    let config = Config::load()?;
+    let db = Db::open(&config.db_path())?;
+    let library = Library::new(config.library_dir());
+    polka_core::epub::export_downloaded(&db, &library, slug, std::path::Path::new(output))?;
+    println!("Книга записана в {output}");
+    Ok(())
 }

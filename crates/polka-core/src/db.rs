@@ -426,12 +426,19 @@ impl Db {
 
     /// Ставит отметку в очередь на отправку, заменяя прежнюю с тем же ключом.
     pub fn push_mark(&self, key: &str, mark: &str) -> Result<()> {
+        self.push_mark_keeping_place(key, mark, None)
+    }
+
+    /// При открытии начала ранобэ сохраняет отложенное место в той же главе.
+    pub(crate) fn push_mark_keeping_place(&self, key: &str, mark: &str, keep_item: Option<u64>) -> Result<()> {
         self.with(|c| {
             c.execute(
                 "INSERT INTO outbox (key, mark, created_at) VALUES (?1, ?2, ?3)
                  ON CONFLICT (key) DO UPDATE SET
-                    mark = excluded.mark, created_at = excluded.created_at, attempts = 0",
-                params![key, mark, now()],
+                    mark = excluded.mark, created_at = excluded.created_at, attempts = 0
+                 WHERE CASE WHEN ?4 IS NULL OR NOT json_valid(outbox.mark) THEN 1
+                            ELSE (outbox.mark -> '$.place.item_id') IS NOT ?4 END",
+                params![key, mark, now(), keep_item.map(|id| id.to_string())],
             )
             .map(|_| ())
         })

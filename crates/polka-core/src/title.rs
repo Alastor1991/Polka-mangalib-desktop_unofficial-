@@ -80,11 +80,15 @@ pub fn offline(core: &Core, site: Site, slug: &str) -> Option<TitleData> {
     let row = core.db.title(site, slug).ok()??;
     let details: TitleDetails = serde_json::from_str(row.details.as_deref()?).ok()?;
     let downloads = core.db.downloads_for(site, slug).ok()?;
-    let mut chapters = Vec::new();
+    let mut chapters: Vec<Chapter> = Vec::new();
     let mut episodes = Vec::new();
     for d in downloads.iter().filter(|d| d.state == DownloadState::Done) {
         let Ok(job) = serde_json::from_str::<Job>(&d.job) else {
             continue;
+        };
+        let item_number = match &job {
+            Job::RanobeChapter { item_number, .. } => *item_number,
+            _ => None,
         };
         match job {
             Job::Chapter {
@@ -93,19 +97,41 @@ pub fn offline(core: &Core, site: Site, slug: &str) -> Option<TitleData> {
                 number,
                 branch_id,
                 item_id,
+            }
+            | Job::RanobeChapter {
+                chapter_id,
+                volume,
+                number,
+                branch_id,
+                item_id,
+                ..
             } => {
-                // Две скачанные ветки одной главы показываем одной строкой.
-                if chapters.iter().any(|c: &Chapter| c.id == chapter_id) {
+                let branch = ChapterBranch {
+                    id: item_id.unwrap_or(chapter_id),
+                    branch_id,
+                    created_at: None,
+                    teams: Vec::new(),
+                    user: None,
+                    restricted_view: None,
+                    expired_type: None,
+                };
+                // На диске у каждой ветки свой каталог, в списке у главы одна строка.
+                if let Some(chapter) = chapters.iter_mut().find(|c| c.id == chapter_id) {
+                    if site.is_ranobe() {
+                        chapter.branches.push(branch);
+                        chapter.branches_count = chapter.branches.len() as u32;
+                    }
                     continue;
                 }
-                let Ok(chapter) = serde_json::from_value::<Chapter>(serde_json::json!({
-                    "id": chapter_id, "volume": volume, "number": number,
-                    "branches_count": 1,
-                    "branches": [{"id": item_id.unwrap_or(chapter_id), "branch_id": branch_id, "teams": []}],
-                })) else {
-                    continue;
-                };
-                chapters.push(chapter);
+                chapters.push(Chapter {
+                    id: chapter_id,
+                    volume,
+                    number,
+                    name: None,
+                    branches_count: 1,
+                    branches: vec![branch],
+                    item_number,
+                });
             }
             Job::Episode {
                 episode_id,
@@ -122,15 +148,37 @@ pub fn offline(core: &Core, site: Site, slug: &str) -> Option<TitleData> {
             }
         }
     }
-    chapters.sort_by(|a, b| {
-        (a.volume.parse::<f32>().unwrap_or(0.0), a.number_f32())
-            .partial_cmp(&(b.volume.parse::<f32>().unwrap_or(0.0), b.number_f32()))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    let mut branches = Vec::new();
+    if site.is_ranobe() && has_multi(&chapters) {
+        let ids: std::collections::BTreeSet<_> = chapters
+            .iter()
+            .flat_map(|c| &c.branches)
+            .filter_map(|b| b.branch_id)
+            .collect();
+        branches = ids
+            .into_iter()
+            .map(|id| Branch {
+                id,
+                name: None,
+                teams: Vec::new(),
+                notify: false,
+                translation_quality_rating: None,
+            })
+            .collect();
+    }
+    if site.is_ranobe() && chapters.iter().all(|c| c.item_number.is_some()) {
+        chapters.sort_by_key(|c| c.item_number);
+    } else {
+        chapters.sort_by(|a, b| {
+            (a.volume.parse::<f32>().unwrap_or(0.0), a.number_f32())
+                .partial_cmp(&(b.volume.parse::<f32>().unwrap_or(0.0), b.number_f32()))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
     Some(TitleData {
         details,
         chapters,
-        branches: Vec::new(),
+        branches,
         episodes,
         offline: true,
     })
@@ -145,7 +193,8 @@ pub fn has_multi(chapters: &[Chapter]) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Read {
     None,
-    /// Начато: страница с нуля или секунда, и сколько всего (0, если неизвестно).
+    /// Место чтения или просмотра. Для манги страницы считаются с нуля, для ранобэ абзацы
+    /// с единицы, для аниме время в секундах. Нулевой `total` означает, что длина неизвестна.
     Started {
         position: u64,
         total: u64,
@@ -192,9 +241,9 @@ pub enum Resume {
         /// Id главы в списке (`Chapter::id`).
         chapter_id: u64,
         branch: Option<u64>,
-        /// Страница с единицы. `None` – с начала главы.
+        /// Страница манги или абзац ранобэ с единицы. `None` – с начала главы.
         page: Option<u64>,
-        /// Страница взята из закладки: своего места на этом устройстве нет.
+        /// Место взято из закладки, поскольку на этом устройстве его ещё не сохраняли.
         from_bookmark: bool,
     },
     Episode {
@@ -519,7 +568,7 @@ impl TitlePage {
         for chapter in chapters {
             let branch = self.branch_of(chapter);
             if chapter.branch(branch).is_some_and(|b| b.is_open()) {
-                jobs.push((chapter.title(), Job::chapter(chapter, branch)));
+                jobs.push((chapter.title(), Job::chapter_for(self.site, chapter, branch)));
             } else {
                 locked += 1;
             }
@@ -527,8 +576,11 @@ impl TitlePage {
         (jobs, locked)
     }
 
-    /// Скачанные целиком главы выбранной ветки по томам, по порядку номеров.
+    /// План CBZ для манги: скачанные целиком главы выбранной ветки по томам и номерам.
     pub fn export_plan(&self) -> BTreeMap<String, Vec<ExportChapter>> {
+        if self.site.is_ranobe() {
+            return BTreeMap::new();
+        }
         let mut by_volume: BTreeMap<String, Vec<(f32, ExportChapter)>> = BTreeMap::new();
         for chapter in self.chapters_asc() {
             let Some(row) = self.downloads.get(&self.chapter_key_of(chapter)) else {
@@ -855,9 +907,20 @@ impl TitlePage {
                 let next = list[at + 1..].iter().find(|c| self.is_open(c))?;
                 Some(resume(next.id, None, false))
             }
-            Some(p) if p.position > 0 => Some(resume(chapter.id, Some(p.position + 1), false)),
+            Some(p) if p.position > 0 => {
+                let page = if self.site.is_ranobe() {
+                    p.position
+                } else {
+                    p.position + 1
+                };
+                Some(resume(chapter.id, Some(page), false))
+            }
             _ => {
-                let page = progress.parse::<u64>().ok().filter(|p| *p > 1);
+                let page = if self.site.is_ranobe() {
+                    libsocial::ranobe::paragraph_from_progress(progress).map(u64::from)
+                } else {
+                    progress.parse::<u64>().ok().filter(|p| *p > 1)
+                };
                 Some(resume(chapter.id, page, true))
             }
         }
@@ -885,7 +948,7 @@ impl TitlePage {
                         core,
                         key,
                         Progress {
-                            position: page - 1,
+                            position: if self.site.is_ranobe() { page } else { page - 1 },
                             total: 0,
                             finished: false,
                         },
@@ -1123,6 +1186,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ranobe_resumes_at_same_paragraph_from_bookmark_and_disk() {
+        let dir = temp_dir("ranobe-resume");
+        let core = Core::for_tests(&dir, "http://127.0.0.1:9/api");
+        let mut page = TitlePage::new(&core, Site::RanobeLib, "7--x".into(), manga());
+        page.bookmark = Some(bookmark(102, " 3 "));
+        let resume = page.resume().unwrap();
+        let index = page.prepare_resume(&core, &resume).unwrap();
+        let start = page.reader_start(&core, index).unwrap();
+        let mut reader = crate::ranobe::RanobeSession::new(start).unwrap();
+        assert_eq!(reader.open_chapter(&core).1, Some(3));
+        assert!(matches!(
+            page.resume(),
+            Some(Resume::Chapter {
+                page: Some(3),
+                from_bookmark: false,
+                ..
+            })
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
     async fn read_mark_goes_to_site_with_branch_id() {
         let dir = temp_dir("mark");
         let core = Core::for_tests(&dir, "http://127.0.0.1:9/api");
@@ -1175,6 +1260,56 @@ mod tests {
             };
             assert_eq!(allows_offline(&error), allowed);
         }
+    }
+
+    #[tokio::test]
+    async fn offline_ranobe_preserves_order_and_downloaded_translations() {
+        let dir = temp_dir("offline-ranobe");
+        let core = Core::for_tests(&dir, "http://127.0.0.1:9/api");
+        let site = Site::RanobeLib;
+        let slug = "7--x";
+        let mut data = manga();
+        data.chapters[0].branches[0].branch_id = Some(5);
+        data.chapters[0].item_number = Some(4);
+        let page = TitlePage::new(&core, site, slug.into(), data);
+        let (jobs, locked) =
+            page.chapter_jobs(&[&page.data.chapters[0], &page.data.chapters[1], &page.data.chapters[2]]);
+        assert_eq!((jobs.len(), locked), (2, 1));
+        core.db.upsert_title(&title_row(site, &page.data.details)).unwrap();
+        let mut extra = page.data.chapters[0].clone();
+        extra.branches[0].id = 201;
+        extra.branches[0].branch_id = Some(9);
+        let extra_job = Job::chapter_for(site, &extra, Some(9));
+        for (label, job) in jobs.into_iter().chain([(extra.title(), extra_job)]) {
+            let item = job.item_key();
+            let json = serde_json::to_value(&job).unwrap();
+            assert_eq!(json["kind"], "ranobechapter");
+            core.db
+                .enqueue(&DownloadRow {
+                    site,
+                    slug: slug.into(),
+                    item: item.clone(),
+                    label,
+                    sort: job.sort(),
+                    state: DownloadState::Queued,
+                    done: 0,
+                    total: 0,
+                    error: None,
+                    path: core.library.job_path(site, slug, &job).to_string_lossy().into_owned(),
+                    job: json.to_string(),
+                })
+                .unwrap();
+            core.db.set_state(site, slug, &item, DownloadState::Done, None).unwrap();
+        }
+        let local = offline(&core, site, slug).unwrap();
+        assert_eq!(
+            local.chapters.iter().map(|c| (c.id, c.item_number)).collect::<Vec<_>>(),
+            [(2, Some(2)), (1, Some(4))]
+        );
+        assert_eq!(local.chapters[1].branch(Some(9)).unwrap().id, 201);
+        assert_eq!(local.chapters[1].branches_count, 2);
+        assert_eq!(local.branches.iter().map(|b| b.id).collect::<Vec<_>>(), [5, 9]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

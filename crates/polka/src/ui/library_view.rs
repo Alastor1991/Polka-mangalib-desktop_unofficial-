@@ -66,7 +66,7 @@ impl LibraryView {
     fn load_local(&mut self, ctx: &Ctx, images: &mut Images) -> Task<Message> {
         self.loading = false;
         match shelf::device(ctx) {
-            Ok(items) => self.cards = items,
+            Ok(items) => self.cards = items.into_iter().filter(|item| !item.site.is_ranobe()).collect(),
             Err(e) => self.error = Some(format!("{e:#}")),
         }
         self.request_covers(images)

@@ -22,6 +22,8 @@
 //!   `Site::RanobeLib`; у лицензированных тайтлов список глав пуст, а сортировать
 //!   главы надо по `Chapter::item_number`, а не по `number`: пролог бывает «0» или «0.1».
 
+use std::collections::{HashMap, HashSet};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -162,13 +164,36 @@ struct RawChapter {
 }
 
 impl RanobeChapter {
+    /// Сверяет ответ с переводом из списка глав. Том и номер у разных глав могут совпасть.
+    pub fn check_item_id(&self, item_id: Option<u64>) -> Result<()> {
+        if let Some(expected) = item_id
+            && self.id != expected
+        {
+            return Err(Error::Other(format!(
+                "сервер вернул перевод {} вместо {expected}. Обновите список глав",
+                self.id
+            )));
+        }
+        Ok(())
+    }
+
     /// Разбирает объект `data` ответа `GET /manga/{slug}/chapter`.
     pub fn from_value(data: &Value) -> Result<RanobeChapter> {
         let raw: RawChapter = serde_json::from_value(data.clone()).map_err(|source| Error::Decode {
             context: "ранобэ: глава".into(),
             source,
         })?;
-        let (format, doc, spans) = parse_content(&raw.content, &raw.attachments);
+        let (format, mut doc, spans) = parse_content(&raw.content, &raw.attachments);
+        visit_pictures(&mut doc.blocks, &mut |picture| {
+            if !picture.url.is_empty() {
+                picture.url = absolute_url(&picture.url);
+            }
+            if let Some(url) = &mut picture.original
+                && !url.is_empty()
+            {
+                *url = absolute_url(url);
+            }
+        });
         Ok(RanobeChapter {
             id: raw.id,
             manga_id: raw.manga_id,
@@ -232,22 +257,29 @@ impl RanobeChapter {
     /// Адреса картинок главы без повторов, для скачивания и офлайн-кэша. Картинку отдаёт
     /// `Client::fetch_bytes` с любым сайтом сети в `site`.
     pub fn image_urls(&self) -> Vec<String> {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         self.pictures()
             .into_iter()
-            .map(|p| {
-                p.original
-                    .clone()
-                    .filter(|o| !o.is_empty())
-                    .unwrap_or_else(|| p.url.clone())
-            })
-            .filter(|u| !u.is_empty() && seen.insert(u.clone()))
+            .map(image_url)
+            .filter(|url| !url.is_empty() && seen.insert(*url))
+            .map(str::to_owned)
             .collect()
     }
 
+    /// Подставляет скачанный файл вместо превью и оригинала во всех вхождениях картинки.
+    /// Ключи соответствуют адресам из `image_urls`.
+    pub fn replace_image_urls(&mut self, files: &HashMap<String, String>) {
+        visit_pictures(&mut self.doc.blocks, &mut |picture| {
+            if let Some(file) = files.get(image_url(picture)) {
+                picture.url.clone_from(file);
+                picture.original = None;
+            }
+        });
+    }
+
     /// Место для закладки на абзац. Сайт кладёт в `progress` номер абзаца строкой.
-    /// Автозакладка при чтении `progress` не шлёт вовсе, этот метод для явной команды
-    /// «закладка здесь». `item_number` – порядковый номер главы в тайтле, `Chapter::item_number`.
+    /// Сессия сохраняет это место при переходе или закрытии главы. Для автоотметки в начале
+    /// главы она убирает `progress`. Порядковый номер главы берётся из `Chapter::item_number`.
     pub fn bookmark_place(&self, item_number: Option<u64>, paragraph: u32) -> Place {
         Place {
             item_id: self.id,
@@ -406,7 +438,6 @@ fn build_html(html: &str) -> (Doc, Vec<ParagraphSpan>) {
             });
         }
     }
-    fix_relative(&mut blocks);
     (Doc { blocks }, spans)
 }
 
@@ -456,31 +487,31 @@ fn paragraph_index(open_tag: &str) -> Option<u32> {
 
 // ------------------------------------------------------------------- картинки
 
-fn fix_relative(blocks: &mut [Block]) {
-    fn fix(p: &mut Picture) {
-        if !p.url.is_empty() {
-            p.url = absolute_url(&p.url);
-        }
-        if let Some(o) = &mut p.original {
-            *o = absolute_url(o);
-        }
-    }
-    fn inlines(items: &mut [Inline]) {
+fn image_url(picture: &Picture) -> &str {
+    picture
+        .original
+        .as_deref()
+        .filter(|url| !url.is_empty())
+        .unwrap_or(&picture.url)
+}
+
+fn visit_pictures(blocks: &mut [Block], visit: &mut impl FnMut(&mut Picture)) {
+    fn inlines(items: &mut [Inline], visit: &mut impl FnMut(&mut Picture)) {
         for item in items {
             match item {
-                Inline::Image(p) => fix(p),
-                Inline::Spoiler { content, .. } => inlines(content),
+                Inline::Image(p) => visit(p),
+                Inline::Spoiler { content, .. } => inlines(content, visit),
                 _ => {}
             }
         }
     }
     for block in blocks {
         match block {
-            Block::Paragraph(items) | Block::Heading { content: items, .. } => inlines(items),
-            Block::Quote(inner) | Block::Spoiler { blocks: inner, .. } => fix_relative(inner),
-            Block::List { items, .. } => items.iter_mut().for_each(|i| fix_relative(i)),
-            Block::Images(pictures) => pictures.iter_mut().for_each(fix),
-            Block::Sticker(p) => fix(p),
+            Block::Paragraph(items) | Block::Heading { content: items, .. } => inlines(items, visit),
+            Block::Quote(inner) | Block::Spoiler { blocks: inner, .. } => visit_pictures(inner, visit),
+            Block::List { items, .. } => items.iter_mut().for_each(|i| visit_pictures(i, visit)),
+            Block::Images(pictures) => pictures.iter_mut().for_each(&mut *visit),
+            Block::Sticker(p) => visit(p),
             Block::TitleCard { .. } | Block::Rule => {}
         }
     }
@@ -502,7 +533,8 @@ fn collect_pictures<'a>(blocks: &'a [Block], out: &mut Vec<&'a Picture>) {
             Block::Quote(inner) | Block::Spoiler { blocks: inner, .. } => collect_pictures(inner, out),
             Block::List { items, .. } => items.iter().for_each(|i| collect_pictures(i, out)),
             Block::Images(pictures) => out.extend(pictures),
-            Block::Sticker(_) | Block::TitleCard { .. } | Block::Rule => {}
+            Block::Sticker(picture) => out.push(picture),
+            Block::TitleCard { .. } | Block::Rule => {}
         }
     }
 }
@@ -520,14 +552,24 @@ impl Client {
         number: &str,
         branch_id: Option<u64>,
     ) -> Result<RanobeChapter> {
+        let data = self.ranobe_chapter_data(slug_url, volume, number, branch_id).await?;
+        RanobeChapter::from_value(&data)
+    }
+
+    /// Возвращает исходный объект `data`, который загрузчик сохраняет вместе с иллюстрациями.
+    pub async fn ranobe_chapter_data(
+        &self,
+        slug_url: &str,
+        volume: &str,
+        number: &str,
+        branch_id: Option<u64>,
+    ) -> Result<Value> {
         let mut query = vec![("volume", volume.to_string()), ("number", number.to_string())];
         if let Some(branch) = branch_id {
             query.push(("branch_id", branch.to_string()));
         }
-        let data: Value = self
-            .get_data(Site::RanobeLib, &format!("manga/{slug_url}/chapter"), &query)
-            .await?;
-        RanobeChapter::from_value(&data)
+        self.get_data(Site::RanobeLib, &format!("manga/{slug_url}/chapter"), &query)
+            .await
     }
 
     /// То же по главе из списка `Client::chapters` с `Site::RanobeLib`.
@@ -537,8 +579,11 @@ impl Client {
         chapter: &Chapter,
         branch_id: Option<u64>,
     ) -> Result<RanobeChapter> {
-        self.ranobe_chapter(slug_url, &chapter.volume, &chapter.number, branch_id)
-            .await
+        let text = self
+            .ranobe_chapter(slug_url, &chapter.volume, &chapter.number, branch_id)
+            .await?;
+        text.check_item_id(chapter.branch(branch_id).map(|branch| branch.id))?;
+        Ok(text)
     }
 }
 
