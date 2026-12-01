@@ -244,7 +244,7 @@ POST /api/anime/{id тайтла}/players/{id плеера}/view
 
 Тело пустое. Id главы – это id перевода в конкретной ветке (`branches[].id` в списке глав, `id` в ответе со страницами), а не id первой ветки. Id тайтла числовой. Серия отмечается для конкретного плеера, то есть озвучки.
 
-Отметку видно в поле `is_viewed` ответа со страницами главы и у плееров серии. В списках глав и серий отметок нет, снять отметку через API нельзя.
+У манги отметку видно в поле `is_viewed` ответа со страницами главы, у ранобэ в том же поле ответа с текстом, у аниме в данных плеера серии. В списках глав и серий отметок нет, снять отметку через API нельзя.
 
 ### Закладки
 
@@ -620,11 +620,12 @@ GET /api/faq/articles/{slug_url}                               статья
 
 ## Ранобэ
 
-Код: `crates/libsocial/src/ranobe.rs` (текст главы), `exports.rs` (экспорт книг). Ранобэ живёт в том же API, что и манга, с `Site-Id: 3`: пути `/manga/...`, в ответах `model` равен `"manga"`. Слово `book` встречается только в адресах страниц сайта и в `model` внутри раздела карточек. Сайт – `Site::RanobeLib`, запросы идут через общие методы клиента с его обычными заголовками (`Site-Id: 3`, `Referer` и `Origin` ranobelib.me): текст главы – `ranobe_chapter`, список глав и ветки – `chapters` и `branches`. Отметки о прочтении и закладки для ранобэ уходят теми же `mark_chapter_viewed` и `set_bookmark` с `Site::RanobeLib`. Запись закладки и смена главы проверены на аккаунте, отметка о прочтении пока только на мок-сервере.
+Код: `crates/libsocial/src/ranobe.rs` (текст главы), `exports.rs` (экспорт книг). Ранобэ живёт в том же API, что и манга, с `Site-Id: 3`: пути `/manga/...`, в ответах `model` равен `"manga"`. Слово `book` встречается только в адресах страниц сайта и в `model` внутри раздела карточек. Сайт – `Site::RanobeLib`, запросы идут через общие методы клиента с его обычными заголовками (`Site-Id: 3`, `Referer` и `Origin` ranobelib.me): текст главы – `ranobe_chapter`, список глав и ветки – `chapters` и `branches`. Отметки о прочтении и закладки для ранобэ уходят теми же `mark_chapter_viewed` и `set_bookmark` с `Site::RanobeLib`. Запись закладки и смену главы проверили на аккаунте. 1 декабря 2026 года проверили и первое прочтение. После запроса с `Site-Id: 3` поле `data.is_viewed` сменилось с `false` на `true`, а в `GET /user/chapters/history` появилась запись с id того же тайтла и перевода.
 
 ```http
 GET /api/manga/{slug_url}/chapters                                    Site-Id: 3
 GET /api/manga/{slug_url}/chapter?volume=1&number=0&branch_id=9824    Site-Id: 3
+POST /api/manga/{id тайтла}/chapters/{id перевода}/view              Site-Id: 3, без тела
 POST /api/bookmarks   {"media_type": "manga", "media_slug": …, "bookmark": {"item_id": …, "progress": "17"}}
 GET /api/constants?fields[]=bookExportEnabled&fields[]=bookExportPremiumOnly&fields[]=bookExportFormats
 GET /api/book-exports?manga_id={id}              свои задачи, manga_id обязателен
