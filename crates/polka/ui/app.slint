@@ -38,14 +38,14 @@ component NavItem inherits Rectangle {
     in property <bool> selected;
     in property <string> badge;
     callback clicked();
-    height: Theme.tone ? 70px : 52px;
+    height: Theme.tone ? 62px : 52px;
     accessible-role: tab;
     accessible-label: label;
     accessible-item-selected: selected;
     accessible-action-default => { clicked(); }
     indicator := Rectangle {
-        width: Theme.tone ? 52px : 56px;
-        height: Theme.tone ? 52px : 32px;
+        width: Theme.tone ? 44px : 56px;
+        height: Theme.tone ? 44px : 32px;
         x: (parent.width - self.width) / 2;
         y: 0px;
         border-radius: Theme.tone ? 0px : 16px;
@@ -60,10 +60,13 @@ component NavItem inherits Rectangle {
         if root.badge != "": Rectangle {
             x: parent.width - self.width + 3px; y: -3px;
             height: 18px; width: max(18px, count.preferred-width + 6px);
-            border-radius: 9px;
-            background: Theme.highlight;
+            border-radius: Theme.badge-radius;
+            background: Theme.badge-bg;
+            // Ободок цвета панели отделяет счётчик от выбранного индикатора.
+            border-width: 2px;
+            border-color: Theme.rail-bg;
             count := Text {
-                text: root.badge; color: Theme.on-highlight; font-size: 11px;
+                text: root.badge; color: Theme.badge-fg; font-size: 10px; font-weight: 700;
                 font-family: Theme.font-mono;
                 horizontal-alignment: center; vertical-alignment: center;
             }
@@ -73,7 +76,7 @@ component NavItem inherits Rectangle {
         y: indicator.height + 4px; height: parent.height - self.y;
         text: Theme.label(root.label);
         color: Theme.tone ? Theme.rail-fg : Theme.text;
-        font-family: Theme.font-mono; font-size: Theme.tone ? 11px : 12px;
+        font-family: Theme.font-mono; font-size: 11px;
         font-weight: Theme.tone ? 400 : 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -119,7 +122,7 @@ export component AppWindow inherits Window {
                     padding-bottom: self.padding-top;
                     spacing: Theme.tone ? 10px : 14px;
                     Rectangle {
-                        height: Theme.tone ? 138px : 74px;
+                        height: Theme.tone ? 116px : 74px;
                         if !Theme.tone: Rectangle {
                             y: 0px; width: 56px; height: 56px; border-radius: 16px;
                             background: Theme.scheme.surface-container-high;
@@ -132,9 +135,9 @@ export component AppWindow inherits Window {
                         if Theme.tone: VerticalLayout {
                             alignment: start;
                             for letter in ["П", "О", "Л", "К", "А"]: Text {
-                                height: 24px; text: letter;
+                                height: 21px; text: letter;
                                 color: Theme.rail-fg; font-family: Theme.font-display;
-                                font-size: 26px; font-weight: 900;
+                                font-size: 23px; font-weight: 900;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                         }
