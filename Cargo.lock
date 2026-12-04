@@ -4810,6 +4810,7 @@ dependencies = [
  "keyring",
  "libsocial",
  "open",
+ "quick-xml",
  "rusqlite",
  "serde",
  "serde_json",

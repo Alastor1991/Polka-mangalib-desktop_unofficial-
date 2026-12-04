@@ -88,14 +88,18 @@ impl Site {
         if self.is_anime() { "anime" } else { "manga" }
     }
 
+    /// Раздел страниц тайтлов на сайте. Он совпадает с разделом API у всех, кроме
+    /// RanobeLib: API отдаёт ранобэ под `manga`, а сайт показывает его под `book`.
+    pub fn web_path(self) -> &'static str {
+        match self {
+            Site::RanobeLib => "book",
+            _ => self.catalog_path(),
+        }
+    }
+
     /// Адрес тайтла на первом зеркале сайта, чтобы открыть его в браузере.
     pub fn title_url(self, slug_url: &str) -> String {
-        format!(
-            "{}/ru/{}/{}",
-            crate::mirrors::web(self)[0],
-            self.catalog_path(),
-            slug_url
-        )
+        format!("{}/ru/{}/{}", crate::mirrors::web(self)[0], self.web_path(), slug_url)
     }
 }
 
@@ -109,5 +113,19 @@ mod tests {
             assert_eq!(Site::from_id(site.id()), Some(site));
             assert_eq!(Site::from_key(site.key()), Some(site));
         }
+    }
+
+    #[test]
+    fn web_addresses_differ_from_api_only_for_ranobe() {
+        assert_eq!(
+            Site::RanobeLib.title_url("14841--novel"),
+            "https://ranobelib.me/ru/book/14841--novel"
+        );
+        assert_eq!(Site::RanobeLib.catalog_path(), "manga");
+        assert_eq!(
+            Site::MangaLib.title_url("7965--chainsaw-man"),
+            "https://mangalib.org/ru/manga/7965--chainsaw-man"
+        );
+        assert_eq!(Site::AnimeLib.title_url("1--x"), "https://animelib.org/ru/anime/1--x");
     }
 }

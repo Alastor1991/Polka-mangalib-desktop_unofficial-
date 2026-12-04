@@ -196,15 +196,45 @@ async fn anime_jobs(
     Ok(jobs)
 }
 
-/// Собирает скачанные главы, даже когда сеть недоступна.
+/// Собирает скачанные главы одного перевода, даже когда сеть недоступна. Без
+/// `--branch` берётся перевод, в котором скачано больше всего глав.
 pub fn export_epub(args: &[String]) -> Result<()> {
-    let [slug, output] = args else {
-        bail!("использование: polka export-epub <slug> <файл.epub>");
+    const USAGE: &str = "использование: polka export-epub <slug или число> <файл.epub> [--branch <id ветки>]";
+    let (branch, rest) = match args {
+        [rest @ .., flag, id] if flag == "--branch" => {
+            let id: u64 = id.parse().with_context(|| format!("не число: {id}"))?;
+            (Some(id), rest)
+        }
+        _ => (None, args),
+    };
+    let [query, output] = rest else {
+        bail!(USAGE);
     };
     let config = Config::load()?;
     let db = Db::open(&config.db_path())?;
     let library = Library::new(config.library_dir());
-    polka_core::epub::export_downloaded(&db, &library, slug, std::path::Path::new(output))?;
-    println!("Книга записана в {output}");
+    let slug = polka_core::epub::find_downloaded(&db, query)?;
+    let branches = polka_core::epub::downloaded_branches(&db, &slug)?;
+    let report =
+        polka_core::epub::export_downloaded_branch(&db, &library, &slug, branch, std::path::Path::new(output))?;
+    println!("Книга записана в {output}, глав: {}", report.chapters);
+    if branches.len() > 1 {
+        let name = |b: Option<u64>| b.map_or("без ветки".to_string(), |b| format!("ветка {b}"));
+        let list: Vec<String> = branches
+            .iter()
+            .map(|(b, n)| format!("{} – глав: {n}", name(*b)))
+            .collect();
+        println!(
+            "Скачано несколько переводов, в книге {}. Другой выберите через --branch <id>: {}",
+            name(report.branch),
+            list.join("; ")
+        );
+    }
+    if report.skipped_images > 0 {
+        println!(
+            "Иллюстраций без файла на диске: {}. В книге их нет, скачать их не удалось.",
+            report.skipped_images
+        );
+    }
     Ok(())
 }
