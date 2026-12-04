@@ -77,7 +77,7 @@ export global Theme {
     out property <color> border: tone ? ink : scheme.outline-variant;
     out property <color> text: tone ? ink : scheme.on-surface;
     out property <color> text-dim: tone ? (dark ? #CFC7B8 : #3A3630) : scheme.on-surface-variant;
-    out property <color> text-faint: tone ? ink-soft : scheme.outline;
+    out property <color> text-faint: tone ? (dark ? #A8A294 : ink-soft) : scheme.outline;
     out property <color> accent: tone ? red : scheme.primary;
     out property <color> accent-hover: tone ? red.darker(15%) : scheme.primary.brighter(8%);
     out property <color> on-accent: tone ? #FFFFFF : scheme.on-primary;
@@ -127,7 +127,15 @@ export global Theme {
     // Слои. В «Экспрессиве» мягкая тень с оттенком схемы, в «Скринтоне»
     // тень из растровых точек, сдвинутая вправо вниз, как в печатной манге.
     out property <color> elevation: dark ? #000000B0 : scheme.primary.darker(60%).transparentize(70%);
-    out property <color> halftone-shadow: dark ? #000000 : ink;
+    // Растровая тень: тушь на бумаге, в ночной печати светлые точки.
+    out property <color> halftone-shadow: dark ? #F1ECE1 : #111111;
+    out property <float> halftone-shadow-density: dark ? 0.35 : 1.0;
+    // Панель разделов «Скринтона» всегда тёмная: в ночной печати она темнее
+    // листа, иначе станет самым ярким пятном экрана.
+    out property <color> rail-bg: tone ? (dark ? #0C0B0A : #111111) : bg;
+    out property <color> rail-fg: tone ? #F1ECE1 : scheme.on-surface-variant;
+    out property <color> rail-selected-bg: tone ? #F1ECE1 : selected-bg;
+    out property <color> rail-selected-fg: tone ? #111111 : selected-fg;
     // Подложка под содержимым справа от панели разделов.
     out property <color> sheet: tone ? paper : dark ? scheme.surface-container-low : scheme.surface;
 
@@ -163,7 +171,7 @@ export global Theme {
     // Размер карточки тайтла в сетках.
     out property <length> card-width: 156px;
     out property <length> card-cover-height: 222px;
-    out property <length> card-height: card-cover-height + 62px;
+    out property <length> card-height: card-cover-height + (tone ? 74px : 66px);
 
     // Подпись в нужном регистре: экраны пишут обычным, капс включает оформление.
     public pure function label(s: string) -> string {

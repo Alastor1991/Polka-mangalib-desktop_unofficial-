@@ -37,38 +37,63 @@ component Overview inherits ScrollView {
     horizontal-scrollbar-policy: always-off;
     content-width: self.visible-width;
     content-height: body.preferred-height;
+    // Запас карусели под тени: заголовки и списки сдвинуты на него же, чтобы
+    // всё стояло на одной вертикали с первой обложкой.
+    property <length> inset: 16px;
     body := VerticalLayout {
         width: root.visible-width;
-        padding: Theme.pad;
+        padding-left: Theme.tone ? Theme.pad - root.inset : Theme.pad;
+        padding-right: Theme.tone ? Theme.pad - root.inset : Theme.pad;
         padding-top: 24px;
+        padding-bottom: Theme.pad;
         alignment: start;
-        spacing: 36px;
-        for block[b] in HomeState.blocks: VerticalLayout {
-            spacing: Theme.gap;
+        spacing: 28px;
+        // В «Экспрессиве» каждый блок лежит в тональном контейнере: окно, лист,
+        // контейнер и карточки дают четыре слоя без лишних рамок.
+        for block[b] in HomeState.blocks: Rectangle {
+          background: Theme.tone ? transparent : Theme.scheme.surface-container;
+          border-radius: Theme.tone ? 0px : 32px;
+          VerticalLayout {
+            padding-top: Theme.tone ? 0px : 20px;
+            padding-bottom: Theme.tone ? 0px : 12px;
+            padding-left: Theme.tone ? 0px : 8px;
+            padding-right: Theme.tone ? 0px : 8px;
+            spacing: Theme.gap - 4px;
             if block.heading != "": HorizontalLayout {
+                padding-left: root.inset;
+                padding-right: root.inset;
                 spacing: Theme.gap;
                 Heading { text: block.heading; }
                 Rectangle { horizontal-stretch: 1; }
             }
-            if block.group != "": Dim { text: block.group; }
+            if block.group != "": HorizontalLayout {
+                padding-left: root.inset;
+                Dim { text: block.group; }
+            }
             if block.cards.length > 0: CardStrip {
                 items: block.cards;
                 open(i) => { HomeState.open-block(b, i); }
             }
-            if block.rows.length > 0: Card {
-                VerticalLayout {
-                    padding: Theme.tone ? Theme.stroke : 12px;
-                    spacing: Theme.tone ? 0px : 6px;
-                    for item[i] in block.rows: RowItem {
-                        data: item;
-                        clicked => { HomeState.open-block(b, i); }
+            if block.rows.length > 0: HorizontalLayout {
+                padding-left: root.inset;
+                padding-right: root.inset;
+                Card {
+                    VerticalLayout {
+                        padding: Theme.tone ? Theme.stroke : 12px;
+                        spacing: Theme.tone ? 0px : 6px;
+                        for item[i] in block.rows: RowItem {
+                            data: item;
+                            clicked => { HomeState.open-block(b, i); }
+                        }
                     }
                 }
             }
             if block.all-updates: HorizontalLayout {
+                padding-left: root.inset;
                 alignment: start;
                 Btn { text: "Все обновления"; clicked => { HomeState.tab-chosen(HomeTab.latest); } }
             }
+          }
         }
         if HomeState.blocks.length == 0: ListFooter {
             state: HomeState.state;

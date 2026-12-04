@@ -42,14 +42,13 @@ component NavItem inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: 0px;
         border-radius: Theme.tone ? 0px : 16px;
-        background: root.selected ? (Theme.tone ? Theme.paper : Theme.selected-bg)
-            : touch.has-hover ? (Theme.tone ? Theme.ink-soft : Theme.surface-3) : transparent;
+        background: root.selected ? Theme.rail-selected-bg
+            : touch.has-hover ? (Theme.tone ? #3A3630 : Theme.surface-3) : transparent;
         Icon {
             width: Theme.tone ? 24px : 22px;
             height: self.width;
             source: root.icon;
-            tint: root.selected ? (Theme.tone ? Theme.ink : Theme.selected-fg)
-                : Theme.tone ? Theme.paper : Theme.scheme.on-surface-variant;
+            tint: root.selected ? Theme.rail-selected-fg : Theme.rail-fg;
         }
         if root.badge != "": Rectangle {
             x: parent.width - self.width + 3px; y: -3px;
@@ -66,9 +65,10 @@ component NavItem inherits Rectangle {
     Text {
         y: indicator.height + 4px; height: parent.height - self.y;
         text: Theme.label(root.label);
-        color: Theme.tone ? Theme.paper : Theme.text;
-        font-family: Theme.font-mono; font-size: Theme.tone ? 10px : 12px;
+        color: Theme.tone ? Theme.rail-fg : Theme.text;
+        font-family: Theme.font-mono; font-size: Theme.tone ? 11px : 12px;
         font-weight: Theme.tone ? 400 : 600;
+        letter-spacing: Theme.tone ? 0.5px : 0px;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -98,7 +98,7 @@ export component AppWindow inherits Window {
     HorizontalLayout {
         if !fullscreen-reader: Rectangle {
             width: Theme.nav-width;
-            background: Theme.tone ? Theme.ink : Theme.bg;
+            background: Theme.rail-bg;
             // Главная, Каталог, Поиск, Библиотека, Загрузки, Уведомления, Сообщения, Форум, Подборки, Карточки.
             // Внизу идут Профиль, Справка, Настройки и имя вошедшего.
             ScrollView {
@@ -126,7 +126,7 @@ export component AppWindow inherits Window {
                             alignment: start;
                             for letter in ["П", "О", "Л", "К", "А"]: Text {
                                 height: 24px; text: letter;
-                                color: Theme.paper; font-family: Theme.font-display;
+                                color: Theme.rail-fg; font-family: Theme.font-display;
                                 font-size: 26px; font-weight: 900;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
@@ -169,13 +169,13 @@ export component AppWindow inherits Window {
                         Rectangle {
                             width: 40px; height: 40px;
                             border-radius: Theme.tone ? 0px : 20px;
-                            background: Theme.tone ? Theme.paper : Theme.scheme.secondary-container;
+                            background: Theme.tone ? Theme.rail-selected-bg : Theme.scheme.secondary-container;
                             accessible-role: text;
                             accessible-label: Nav.user;
                             Text {
                                 text: Nav.user-initial; font-family: Theme.font-display;
                                 font-size: 16px; font-weight: 700;
-                                color: Theme.tone ? Theme.ink : Theme.scheme.on-secondary-container;
+                                color: Theme.tone ? Theme.rail-selected-fg : Theme.scheme.on-secondary-container;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                         }
@@ -193,10 +193,6 @@ export component AppWindow inherits Window {
                 border-top-left-radius: 32px;
                 drop-shadow-blur: 24px;
                 drop-shadow-color: Theme.elevation;
-            }
-            if !fullscreen-reader && Theme.tone: Halftone {
-                x: 0px; width: 12px;
-                ink: Theme.halftone-shadow; density: 0.5; fine: true;
             }
             if Nav.screen == Screen.home: HomeScreen {}
             if Nav.screen == Screen.catalog: CatalogScreen {}
