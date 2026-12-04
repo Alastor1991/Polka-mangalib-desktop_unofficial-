@@ -92,7 +92,7 @@ export component EntityScreen inherits VerticalLayout {
                 alignment: start;
                 horizontal-stretch: 1;
                 spacing: Theme.gap;
-                Heading { text: EntityState.name; wrap: word-wrap; }
+                Heading { text: EntityState.name; }
                 if EntityState.alt != "": Dim { text: EntityState.alt; }
                 if EntityState.stats != "": Dim { text: EntityState.stats; }
                 RichView {

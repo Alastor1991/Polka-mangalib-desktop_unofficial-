@@ -127,7 +127,13 @@ pub fn seed_from_rgba(rgba: &[u8], width: u32, height: u32) -> Rgb {
     let count = (u64::from(width) * u64::from(height)).min((rgba.len() / 4) as u64) as usize;
     let mut bins = [Samples::default(); 36];
     let mut all = Samples::default();
-    for p in rgba.as_chunks::<4>().0.iter().take(count).step_by(count.div_ceil(4000).max(1)) {
+    for p in rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .take(count)
+        .step_by(count.div_ceil(4000).max(1))
+    {
         if p[3] == 0 {
             continue;
         }
