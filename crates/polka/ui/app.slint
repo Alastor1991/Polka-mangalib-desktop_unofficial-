@@ -4,6 +4,7 @@ import { Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Toast, Icon, RowData } from "widgets.slint";
 import { DocPanel, DocState } from "doc.slint";
+import { HomeScreen, HomeState, HomeTab, HomeBlock } from "screens/home.slint";
 import { CatalogScreen, CatalogState } from "screens/catalog.slint";
 import { TitleScreen, TitleState } from "screens/title.slint";
 import { ExtrasState, StatLine, ToggleLine, PeopleGroup, VoteInfo, ReviewRow } from "screens/title_extras.slint";
@@ -15,7 +16,7 @@ import { RanobeScreen, RanobeState } from "screens/ranobe.slint";
 import { RichBlock } from "rich.slint";
 import { CommentsPanel, CommentsState, CommentRow } from "comments.slint";
 
-export { Nav, Screen, Theme, RowData, DocState, CatalogState, TitleState, ExtrasState, StatLine, ToggleLine, PeopleGroup, VoteInfo, ReviewRow, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock, CommentsState, CommentRow }
+export { Nav, Screen, HomeState, HomeTab, HomeBlock, Theme, RowData, DocState, CatalogState, TitleState, ExtrasState, StatLine, ToggleLine, PeopleGroup, VoteInfo, ReviewRow, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock, CommentsState, CommentRow }
 
 component NavItem inherits Rectangle {
     in property <image> icon;
@@ -103,6 +104,12 @@ export component AppWindow inherits Window {
                         }
                     }
                     NavItem {
+                        icon: @image-url("icons/home.svg");
+                        label: "Главная";
+                        selected: Nav.section == Screen.home;
+                        clicked => { Nav.go(Screen.home); }
+                    }
+                    NavItem {
                         icon: @image-url("icons/catalog.svg");
                         label: "Каталог";
                         selected: Nav.section == Screen.catalog;
@@ -145,6 +152,7 @@ export component AppWindow inherits Window {
         if !fullscreen-reader: Rectangle { width: 1px; background: Theme.border; }
         Rectangle {
             horizontal-stretch: 1;
+            if Nav.screen == Screen.home: HomeScreen {}
             if Nav.screen == Screen.catalog: CatalogScreen {}
             if Nav.screen == Screen.library: LibraryScreen {}
             if Nav.screen == Screen.downloads: DownloadsScreen {}

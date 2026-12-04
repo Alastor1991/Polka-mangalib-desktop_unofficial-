@@ -2,10 +2,6 @@
 //! Экран, который открыл текст, сам грузит его и отдаёт сюда готовый документ;
 //! ответ для текста, который уже закрыли или сменили, отбрасывается по номеру.
 
-// Панель открывают главная (новости), справка и форум: они подключаются
-// следующими шагами, до тех пор часть функций не вызывается.
-#![allow(dead_code)]
-
 use libsocial::Site;
 use libsocial::comments::Target;
 use libsocial::rich::Doc;
@@ -15,15 +11,17 @@ use super::images::ImageReq;
 use super::rich::RichDoc;
 use super::{App, AppWindow, DocState, app_do};
 
+type Retry = Box<dyn FnOnce(&mut App)>;
+
 pub struct DocView {
     serial: u64,
-    site: Site,
+    pub(super) site: Site,
     doc: RichDoc,
     /// Комментарии к тексту и их заголовок.
     comments: Option<(Target, String)>,
     web: Option<String>,
     /// Что сделать по «Ещё раз».
-    retry: Option<fn(&mut App)>,
+    retry: Option<Retry>,
 }
 
 pub fn wire(ui: &AppWindow) {
@@ -31,7 +29,7 @@ pub fn wire(ui: &AppWindow) {
     s.on_close(|| app_do(close));
     s.on_retry(|| {
         app_do(|app| {
-            if let Some(retry) = app.doc.as_ref().and_then(|d| d.retry) {
+            if let Some(retry) = app.doc.as_mut().and_then(|d| d.retry.take()) {
                 retry(app);
             }
         })
@@ -72,7 +70,8 @@ pub fn wire(ui: &AppWindow) {
 /// Открывает панель с заголовком и ожиданием. Возвращает номер, с которым
 /// потом приходят текст или ошибка.
 pub fn open_loading(app: &mut App, site: Site, heading: &str, web: Option<String>) -> u64 {
-    let serial = app.doc.as_ref().map_or(1, |d| d.serial + 1);
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     app.doc = Some(DocView {
         serial,
         site,
@@ -117,11 +116,11 @@ pub fn show(app: &mut App, serial: u64, heading: &str, sub: &str, doc: &Doc, com
 }
 
 /// Текст не загрузился. `retry` повторяет загрузку.
-pub fn failed(app: &mut App, serial: u64, error: &str, retry: fn(&mut App)) {
+pub fn failed(app: &mut App, serial: u64, error: &str, retry: impl FnOnce(&mut App) + 'static) {
     let Some(d) = app.doc.as_mut().filter(|d| d.serial == serial) else {
         return;
     };
-    d.retry = Some(retry);
+    d.retry = Some(Box::new(retry));
     let s = app.ui.global::<DocState>();
     s.set_loading(false);
     s.set_error(error.into());

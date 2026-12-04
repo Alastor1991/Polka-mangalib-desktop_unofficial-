@@ -17,7 +17,7 @@ use super::models::{self, CardList, ListStatus};
 use super::{App, AppWindow, CatalogState, FilterRow, RangeField, app_do, human_error, spawn};
 
 /// Сайты в переключателе каталога.
-const SITES: [Site; 5] = [
+pub(super) const SITES: [Site; 5] = [
     Site::MangaLib,
     Site::RanobeLib,
     Site::AnimeLib,
@@ -150,7 +150,11 @@ pub fn wire(ui: &AppWindow) {
 /// Раздел открыт: показать, что уже есть.
 pub fn show(app: &mut App) {
     push_header(app);
-    push_state(app);
+    if app.catalog.state.items().is_empty() && !app.catalog.state.is_loading() && app.catalog.state.has_next() {
+        load(app, true);
+    } else {
+        push_state(app);
+    }
 }
 
 /// Загружает первую страницу заново или следующую.

@@ -62,6 +62,8 @@ pub struct Config {
     /// Что mpv пропускает сам по разметке команды: `opening`, `ending`, `ost`,
     /// `compilation`, `splashScreen`. По умолчанию ничего, как на сайте.
     pub auto_skip: Vec<String>,
+    /// Сайт, выбранный на главной.
+    pub home_site: libsocial::Site,
     /// Тёмная тема окна. По умолчанию включена.
     pub dark_theme: bool,
     /// Размер шрифта в читалке ранобэ, точки.
@@ -83,6 +85,7 @@ impl Default for Config {
             oauth_client_id: None,
             oauth_redirect_uri: None,
             auto_skip: Vec::new(),
+            home_site: libsocial::Site::MangaLib,
             dark_theme: true,
             ranobe_font_size: 18,
         }
@@ -167,4 +170,20 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use libsocial::Site;
+
+    #[test]
+    fn home_site_in_old_and_saved_settings() {
+        let mut config: Config = toml::from_str("dark_theme = false").unwrap();
+        assert_eq!(config.home_site, Site::MangaLib);
+        config.home_site = Site::AnimeLib;
+        let saved: Config = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        assert_eq!(saved.home_site, Site::AnimeLib);
+        assert!(!saved.dark_theme);
+    }
 }

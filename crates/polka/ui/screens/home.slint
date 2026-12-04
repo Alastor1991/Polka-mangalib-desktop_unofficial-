@@ -1,0 +1,130 @@
+import { Theme } from "../theme.slint";
+import { Btn, Chip, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export enum HomeTab { overview, latest, own, top, news }
+
+export struct HomeBlock {
+    heading: string,
+    group: string,
+    cards: [TitleCardData],
+    rows: [RowData],
+    all-updates: bool,
+}
+
+export global HomeState {
+    in property <[string]> sites;
+    in property <int> site;
+    in property <bool> logged-in;
+    in property <HomeTab> tab;
+    in property <[string]> groups;
+    in property <int> time;
+    in property <int> group;
+    in property <[HomeBlock]> blocks;
+    in property <[TitleCardData]> cards;
+    in property <[RowData]> rows;
+    in property <ListState> state;
+    callback site-chosen(int);
+    callback tab-chosen(HomeTab);
+    callback time-chosen(int);
+    callback group-chosen(int);
+    callback open-block(int, int);
+    callback open(int);
+    callback more();
+}
+
+component Overview inherits ScrollView {
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    content-height: body.preferred-height;
+    body := VerticalLayout {
+        width: root.visible-width;
+        padding: Theme.pad;
+        alignment: start;
+        spacing: Theme.pad;
+        for block[b] in HomeState.blocks: VerticalLayout {
+            spacing: Theme.gap;
+            if block.heading != "": Heading { text: block.heading; }
+            if block.group != "": Dim { text: block.group; }
+            if block.cards.length > 0: CardStrip {
+                items: block.cards;
+                open(i) => { HomeState.open-block(b, i); }
+            }
+            for item[i] in block.rows: RowItem {
+                data: item;
+                clicked => { HomeState.open-block(b, i); }
+            }
+            if block.all-updates: HorizontalLayout {
+                alignment: start;
+                Btn { text: "Все обновления"; clicked => { HomeState.tab-chosen(HomeTab.latest); } }
+            }
+        }
+        if HomeState.blocks.length == 0: ListFooter {
+            state: HomeState.state;
+            retry => { HomeState.more(); }
+        }
+    }
+}
+
+component Tab inherits Chip {
+    in property <HomeTab> value;
+    selected: value == HomeState.tab;
+    clicked => { HomeState.tab-chosen(value); }
+}
+
+export component HomeScreen inherits VerticalLayout {
+    spacing: Theme.gap;
+    VerticalLayout {
+        padding-left: Theme.pad;
+        padding-top: Theme.pad;
+        spacing: Theme.gap;
+        HorizontalLayout {
+            alignment: start;
+            spacing: Theme.radius-small;
+            for name[i] in HomeState.sites: Chip {
+                text: name; selected: i == HomeState.site;
+                clicked => { HomeState.site-chosen(i); }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Theme.radius-small;
+            Tab { text: "Главная"; value: HomeTab.overview; }
+            Tab { text: "Обновления"; value: HomeTab.latest; }
+            if HomeState.logged-in: Tab { text: "Мои обновления"; value: HomeTab.own; }
+            Tab { text: "Топ"; value: HomeTab.top; }
+            Tab { text: "Новости"; value: HomeTab.news; }
+        }
+        if HomeState.tab == HomeTab.top: HorizontalLayout {
+            alignment: start;
+            spacing: Theme.radius-small;
+            for period[i] in ["День", "Неделя", "Месяц"]: Chip {
+                text: period; selected: i == HomeState.time;
+                clicked => { HomeState.time-chosen(i); }
+            }
+        }
+        if HomeState.tab == HomeTab.top: HorizontalLayout {
+            alignment: start;
+            spacing: Theme.radius-small;
+            for name[i] in HomeState.groups: Chip {
+                text: name; selected: i == HomeState.group;
+                clicked => { HomeState.group-chosen(i); }
+            }
+        }
+    }
+    if HomeState.tab == HomeTab.overview: Overview { vertical-stretch: 1; }
+    if HomeState.tab == HomeTab.top: CardGrid {
+        vertical-stretch: 1;
+        items: HomeState.cards; state: HomeState.state;
+        open(i) => { HomeState.open(i); }
+        more => { HomeState.more(); }
+        retry => { HomeState.more(); }
+    }
+    if HomeState.tab != HomeTab.overview && HomeState.tab != HomeTab.top: RowList {
+        vertical-stretch: 1;
+        items: HomeState.rows; state: HomeState.state;
+        open(i) => { HomeState.open(i); }
+        more => { HomeState.more(); }
+        retry => { HomeState.more(); }
+    }
+}

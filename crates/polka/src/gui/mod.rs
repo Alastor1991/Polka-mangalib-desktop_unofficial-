@@ -16,6 +16,7 @@ mod comments;
 mod docview;
 mod downloads;
 mod extras;
+mod home;
 mod images;
 mod library;
 mod links;
@@ -109,6 +110,7 @@ pub struct App {
     navigation: Navigation,
     /// Раздел боковой панели, из которого открыли страницу.
     pub section: Screen,
+    home: home::HomeView,
     pub catalog: catalog::Catalog,
     pub library: library::Library,
     pub downloads: downloads::Downloads,
@@ -186,6 +188,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
     });
     let app = App {
         settings: settings::Settings::new(&core),
+        home: home::HomeView::new(core.config.home_site, false),
         catalog: catalog::Catalog::new(),
         library: library::Library::default(),
         downloads: downloads::Downloads::default(),
@@ -196,7 +199,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
         doc: None,
         images,
         me: None,
-        section: Screen::Catalog,
+        section: Screen::Home,
         navigation: Navigation::default(),
         toast_id: 0,
         dev_read: None,
@@ -206,6 +209,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
     APP.with(|cell| *cell.borrow_mut() = Some(app));
 
     wire_nav(&ui);
+    home::wire(&ui);
     catalog::wire(&ui);
     title::wire(&ui);
     extras::wire(&ui);
@@ -280,7 +284,7 @@ impl App {
     fn start(&mut self) {
         self.listen_downloads();
         self.refresh_account();
-        catalog::load(self, false);
+        home::show(self);
         downloads::reload(self);
         self.dev_start();
     }
@@ -291,6 +295,7 @@ impl App {
             Screen::Library => library::reload,
             Screen::Downloads => downloads::reload,
             Screen::Settings => settings::show,
+            Screen::Home => home::show,
             Screen::Catalog => catalog::show,
             _ => return,
         };
@@ -378,7 +383,11 @@ impl App {
 
     /// Сайт, к которому относятся относительные ссылки открытого текста.
     fn doc_site(&self) -> Site {
-        self.title.as_ref().map(|t| t.site).unwrap_or(Site::MangaLib)
+        self.doc
+            .as_ref()
+            .map(|d| d.site)
+            .or_else(|| self.title.as_ref().map(|t| t.site))
+            .unwrap_or(Site::MangaLib)
     }
 
     fn back(&mut self) {
@@ -448,7 +457,11 @@ impl App {
             None => "Гость".to_string(),
         };
         self.ui.global::<Nav>().set_user(label.into());
+        let changed = self.me.as_ref().map(|m| m.id) != self.core.user_id;
         self.me = me;
+        if changed {
+            home::account_changed(self);
+        }
         settings::show(self);
         let Some(user_id) = self.core.user_id else {
             self.core.folders.clear();
@@ -517,6 +530,7 @@ impl App {
         let Some(image) = self.images.get(key).map(|p| p.image()) else {
             return;
         };
+        home::image_ready(self, key, &image);
         catalog::image_ready(self, key, &image);
         library::image_ready(self, key, &image);
         title::image_ready(self, key, &image);
@@ -538,6 +552,7 @@ impl App {
     fn dev_start(&mut self) {
         if let Ok(tab) = std::env::var("POLKA_DEV_TAB") {
             let screen = match tab.as_str() {
+                "home" => Screen::Home,
                 "library" => Screen::Library,
                 "downloads" => Screen::Downloads,
                 "settings" => Screen::Settings,

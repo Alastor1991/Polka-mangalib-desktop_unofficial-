@@ -150,7 +150,7 @@ export component TitleCard inherits Rectangle {
     callback clicked();
     property <bool> hover: touch.has-hover;
     width: Theme.card-width;
-    height: Theme.card-cover-height + 62px;
+    height: Theme.card-height;
     border-radius: Theme.radius;
     background: hover ? Theme.surface-2 : transparent;
     accessible-role: button;
@@ -260,7 +260,7 @@ export component CardGrid inherits Flickable {
     callback retry();
 
     property <length> cell-w: Theme.card-width + 12px;
-    property <length> cell-h: Theme.card-cover-height + 62px + 12px;
+    property <length> cell-h: Theme.card-height + 12px;
     property <int> cols: max(1, floor((self.width - 2 * Theme.pad + 12px) / cell-w));
     property <length> side: (self.width - cols * cell-w + 12px) / 2;
     property <int> rows: ceil(items.length / cols);
@@ -554,5 +554,46 @@ export component RowList inherits Flickable {
             more => { root.more(); }
             retry => { root.retry(); }
         }
+    }
+}
+
+// Лента тайтлов. На краю колесо снова прокручивает всю страницу.
+export component CardStrip inherits Rectangle {
+    in property <[TitleCardData]> items;
+    callback open(int);
+    height: Theme.card-height;
+    property <length> step: Theme.card-width + Theme.gap;
+    function shift(delta: length) {
+        strip.content-x = clamp(strip.content-x + delta, min(0px, strip.width - strip.content-width), 0px);
+    }
+    TouchArea {
+        scroll-event(e) => {
+            let old = strip.content-x;
+            root.shift(e.delta-x != 0px ? e.delta-x : e.delta-y);
+            if (old != strip.content-x) { return accept; }
+            reject
+        }
+        strip := Flickable {
+            content-width: max(self.width, root.items.length * root.step - Theme.gap);
+            content-height: self.height;
+            interactive: false;
+            for card[i] in root.items: TitleCard {
+                x: i * root.step;
+                data: card;
+                clicked => { root.open(i); }
+            }
+        }
+    }
+    if strip.content-x < 0px: Btn {
+        x: 0px; y: (parent.height - self.height) / 2;
+        width: self.min-width; height: self.min-height;
+        text: "‹"; accessible-label: "Листать влево";
+        clicked => { root.shift(root.step); }
+    }
+    if strip.content-width + strip.content-x > strip.width: Btn {
+        x: parent.width - self.width; y: (parent.height - self.height) / 2;
+        width: self.min-width; height: self.min-height;
+        text: "›"; accessible-label: "Листать вправо";
+        clicked => { root.shift(-root.step); }
     }
 }

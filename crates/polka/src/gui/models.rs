@@ -47,7 +47,6 @@ pub struct ImageList<T: WithImage> {
 /// Сетка карточек тайтлов.
 pub type CardList = ImageList<TitleCardData>;
 /// Строки со значком: новости, люди, темы форума.
-#[allow(dead_code)] // Первыми её возьмут главная и уведомления.
 pub type RowList = ImageList<RowData>;
 
 impl<T: WithImage> Default for ImageList<T> {
@@ -86,7 +85,6 @@ impl<T: WithImage> ImageList<T> {
     }
 
     /// Меняет строку, не трогая её картинку.
-    #[allow(dead_code)] // Для отметок «прочитано» в уведомлениях и новостях.
     pub fn update(&self, index: usize, f: impl FnOnce(&mut T)) {
         if let Some(mut row) = self.model.row_data(index) {
             f(&mut row);

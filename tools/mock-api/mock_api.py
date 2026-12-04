@@ -3,6 +3,7 @@
 python3 mock_api.py PORT FIXTURES_DIR
 """
 import http.server, json, re, sys, os, struct, zlib, random
+from urllib.parse import urlsplit, parse_qsl
 
 PORT = int(sys.argv[1])
 FIX = sys.argv[2]
@@ -56,6 +57,75 @@ def relations():
     return [{"order": 1, "related_type": {"id": "sequel", "label": "Продолжение"}, "media": media(1, "Вторая часть")},
             {"order": 2, "related_type": {"id": "adaptation", "label": "Адаптация"}, "media": media(2, "Аниме-версия", "TV сериал", 5)},
             {"order": 3, "related_type": {"id": "spin_off", "label": "Спин-офф"}, "media": media(3, "Будни второстепенного героя")}]
+
+
+def news_items():
+    return json.loads(load("feeds_news_list.json"))["data"]
+
+
+def home_blocks(site):
+    home = json.loads(load("feeds_home.json"))["data"]
+    home["news"] = news_items()
+    home["reviews"][0]["user"] = {"id": 101, "username": "tester"}
+    if site == 5:
+        anime = json.loads(load("feeds_latest_anime.json"))["data"]
+        home["popular"] = home["latest_updates"] = anime
+        home["currently_views"]["items"] = {
+            str(21 + i): [{"views": 120 + i, "media": anime[0]}] for i in range(3)
+        }
+    else:
+        home["popular"].extend(t for t in json.loads(load("catalog_manga.json"))["data"] if "id" in t)
+        home["popular"].extend(media(20 + i, name) for i, name in enumerate(
+            ("Лунный сад", "Остров", "После дождя", "Белая птица", "Первый снег")))
+    # Относительные пути в сокращённых фикстурах заменяем адресами мока.
+    for key in ("popular", "newest", "latest_updates"):
+        for title in home[key]:
+            title["cover"] = {"thumbnail": f"{BASE}/img/cover{title['id']}.png"}
+    for group in home["currently_views"]["items"].values():
+        for entry in group:
+            title = entry["media"]
+            title["cover"] = {"thumbnail": f"{BASE}/img/cover{title['id']}.png"}
+    return home
+
+
+def feed_get(url, site, logged_in):
+    parts = urlsplit(url)
+    path = parts.path.rstrip("/")
+    query = dict(parse_qsl(parts.query))
+    if path == "/api":
+        home = home_blocks(site)
+        home["visited_news"] = sorted(VISITED.get(site, ())) if logged_in else []
+        return {"data": home}
+    if path == "/api/news":
+        items = news_items()
+    elif path.startswith("/api/news/"):
+        for item in news_items():
+            if path.rsplit("/", 1)[1] == item["slug_url"]:
+                article = json.loads(load("feeds_news_article.json"))["data"]
+                article.update(item)
+                return {"data": article}
+        return None
+    elif path in ("/api/latest-updates", "/api/user-latest-updates"):
+        home = home_blocks(site)
+        items = home["latest_updates"]
+        if path == "/api/latest-updates":
+            items = items + [t for t in home["popular"] if t.get("metadata", {}).get("last_item") and t["id"] != items[0]["id"]]
+    elif path == "/api/media/hot-newest":
+        items = home_blocks(site)["hot_newest"]
+    elif path == "/api/media/top-views":
+        groups = home_blocks(site)["currently_views"]
+        if "popularity" not in query:
+            return {"data": dict(groups, time_filter=query.get("time", "day"))}
+        entries = groups["items"].get(query["popularity"], [])
+        items = [dict(e["media"], **{"views_" + query.get("time", "day"): e["views"]}) for e in entries]
+    elif re.fullmatch(r"/api/reviews/\d+", path):
+        return next(({"data": r} for r in home_blocks(site)["reviews"]
+                     if str(r["id"]) == path.rsplit("/", 1)[1]), None)
+    else:
+        return None
+    page = max(1, int(query.get("page", "1")))
+    # Одна запись на страницу, чтобы проверить подгрузку и конец списка.
+    return {"data": items[page - 1:page], "meta": {"current_page": page, "last_page": max(len(items), 1)}}
 
 
 def extras_get(path):
@@ -116,7 +186,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         LOG.write(self.path + "\n"); LOG.flush()
-        if self.path.startswith("/img"):
+        if self.path.startswith(("/img", "/uploads/news/")):
             seed = self.path
             tall = "page" in self.path or re.search(r"/\d+\.(jpg|png|webp)", self.path)
             self.send(200, png(240, 340 if not tall else 600, seed), "image/png")
@@ -152,6 +222,14 @@ class H(http.server.BaseHTTPRequestHandler):
             ]
             self.send(200, json.dumps({"data": {"root": roots, "replies": replies}, "links": {"next": None}, "meta": {"current_page": 1, "last_page": 1}}).encode(), "application/json")
             return
+        site = int(self.headers.get("Site-Id", 1))
+        if self.path.startswith("/api/user-latest-updates") and not self.headers.get("Authorization"):
+            self.send(401, b'{}', "application/json")
+            return
+        feed = feed_get(self.path, site, bool(self.headers.get("Authorization")))
+        if feed is not None:
+            self.send(200, json.dumps(feed).encode(), "application/json")
+            return
         data = extras_get(self.path)
         if data is not None:
             body = {"data": data}
@@ -164,10 +242,17 @@ class H(http.server.BaseHTTPRequestHandler):
                 body = load(name)
                 if name == "details_full.json":
                     slug = self.path.partition("?")[0].rsplit("/", 1)[-1]
-                    for relation in relations():
-                        card = relation["media"]
+                    home = home_blocks(site)
+                    cards = [r["media"] for r in relations()]
+                    for key in ("popular", "newest", "hot_newest", "latest_updates"):
+                        cards.extend(home[key])
+                    for group in home["currently_views"]["items"].values():
+                        cards.extend(entry["media"] for entry in group)
+                    for card in cards:
                         if slug == card["slug_url"]:
-                            body = json.dumps({"data": dict(card, model="anime" if card["site"] == 5 else "manga")})
+                            details = json.loads(body)["data"]
+                            if slug != details["slug_url"]:
+                                body = json.dumps({"data": dict(card, model="anime" if card["site"] == 5 else "manga")})
                             break
                 if name == "catalog_manga.json":
                     data = json.loads(body)
@@ -209,6 +294,19 @@ def _write(self):
         body = json.loads(raw or b"{}")
     except Exception:
         body = {}
+    visit = re.fullmatch(r"/api/news/(\d+)/visited", self.path)
+    if visit and self.command == "PUT":
+        if not self.headers.get("Authorization"):
+            self.send(401, b'{}', "application/json")
+            return
+        item = next((i for i in news_items() if str(i["id"]) == visit[1]), None)
+        if item is None:
+            self.send(404, b'{}', "application/json")
+            return
+        site = int(self.headers.get("Site-Id", 1))
+        VISITED.setdefault(site, set()).add(f"{item['id']}_{item['metadata']['contentVersion']}")
+        self.send(200, b'{"data":null}', "application/json")
+        return
     if self.path.startswith("/api/comments") and self.command == "POST" and "post_type" in body:
         def text(node):
             if isinstance(node, dict):
@@ -240,6 +338,7 @@ def _write(self):
     self.send(200, json.dumps({"data": None}).encode(), "application/json")
 
 NOTIFY = {}
+VISITED = {}
 
 H.do_POST = _write
 H.do_PUT = _write
