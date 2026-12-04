@@ -581,6 +581,10 @@ impl Downloader {
         // Переводчик мог поменять иллюстрации между попытками: файлы картинок, которых
         // в новой версии нет, стираются до того, как новый документ заменит прежний.
         let mut state = resume_images(dir, &part, &urls)?;
+        // Карта пишется раньше нового документа: если процесс оборвётся между ними,
+        // следующая попытка возьмёт файлы по адресам, а не по порядку картинок в
+        // документе, с которым они уже не совпадают.
+        write_file(&dir.join(IMAGES_FILE), &serde_json::to_vec_pretty(&state)?).await?;
         write_file(&part, &serde_json::to_vec_pretty(&data)?).await?;
 
         // Номера файлов для новых картинок: по месту в главе, если номер не занят
@@ -1580,6 +1584,51 @@ mod job_tests {
         wait_state(&e.db, site, MANGA, &item, DownloadState::Done).await;
         assert_eq!(std::fs::read(dir.join("0001.jpg")).unwrap(), jpeg(1));
         assert!(!dir.join("0002.png").exists());
+        e.server.verify().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reordered_illustrations_keep_their_files() {
+        let e = env("ranobe-reorder").await;
+        let site = Site::RanobeLib;
+        let job = ranobe_job();
+        let item = job.item_key();
+        let dir = e.library.job_path(site, MANGA, &job);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Глава начата до появления images.json: файлы по порядку картинок.
+        let img = |n| format!(r#"<img src="{}">"#, illus(&e, n));
+        let previous = json!({"id":12,"content":format!("{}{}<p>Текст</p>", img(1), img(2))});
+        std::fs::write(
+            part_path(&dir.join(CHAPTER_MARKER)),
+            serde_json::to_vec(&previous).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(dir.join("0001.jpg"), jpeg(1)).unwrap();
+        std::fs::write(dir.join("0002.jpg"), jpeg(2)).unwrap();
+        // Переводчик поменял картинки местами: качать заново нечего.
+        mount_ranobe(&e.server, format!("{}{}<p>Текст</p>", img(2), img(1))).await;
+        for n in [1, 2] {
+            Mock::given(path(format!("/illus/{n}.png")))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg(n)))
+                .expect(0)
+                .mount(&e.server)
+                .await;
+        }
+        e.downloader.enqueue(&title(site, MANGA), "Глава 1", job).unwrap();
+        wait_state(&e.db, site, MANGA, &item, DownloadState::Done).await;
+        let state = ChapterImages::read(&dir).unwrap();
+        assert_eq!(
+            state.files,
+            [(illus(&e, 1), "0001.jpg".into()), (illus(&e, 2), "0002.jpg".into())].into()
+        );
+        let local = crate::ranobe::local_chapter(&dir).unwrap();
+        let shown: Vec<Vec<u8>> = local
+            .chapter
+            .pictures()
+            .iter()
+            .map(|p| std::fs::read(&p.url).unwrap())
+            .collect();
+        assert_eq!(shown, [jpeg(2), jpeg(1)]);
         e.server.verify().await;
     }
 
