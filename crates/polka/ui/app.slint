@@ -99,7 +99,6 @@ export component AppWindow inherits Window {
             width: Theme.nav-width;
             background: Theme.rail-bg;
             // В ночной печати панель отделена от листа линией белой туши.
-            if Theme.tone && Theme.dark: Rectangle { x: parent.width - 2px; width: 2px; background: Theme.ink; }
             // Главная, Каталог, Поиск, Библиотека, Загрузки, Уведомления, Сообщения, Форум, Подборки, Карточки.
             // Внизу идут Профиль, Справка, Настройки и имя вошедшего.
             ScrollView {
@@ -170,13 +169,13 @@ export component AppWindow inherits Window {
                         Rectangle {
                             width: 40px; height: 40px;
                             border-radius: Theme.tone ? 0px : 20px;
-                            background: Theme.tone ? Theme.rail-selected-bg : Theme.scheme.secondary-container;
+                            background: Theme.tone ? Theme.rail-selected-bg : Theme.scheme.primary-container;
                             accessible-role: text;
                             accessible-label: Nav.user;
                             Text {
                                 text: Nav.user-initial; font-family: Theme.font-display;
                                 font-size: 16px; font-weight: 700;
-                                color: Theme.tone ? Theme.rail-selected-fg : Theme.scheme.on-secondary-container;
+                                color: Theme.tone ? Theme.rail-selected-fg : Theme.scheme.on-primary-container;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                         }
@@ -192,8 +191,8 @@ export component AppWindow inherits Window {
             if !fullscreen-reader && !Theme.tone: Rectangle {
                 background: Theme.sheet;
                 border-top-left-radius: 32px;
-                drop-shadow-blur: 24px;
-                drop-shadow-color: Theme.elevation;
+                drop-shadow-blur: Theme.dark ? 24px : 0px;
+                drop-shadow-color: Theme.dark ? Theme.elevation : transparent;
             }
             if Nav.screen == Screen.home: HomeScreen {}
             if Nav.screen == Screen.catalog: CatalogScreen {}

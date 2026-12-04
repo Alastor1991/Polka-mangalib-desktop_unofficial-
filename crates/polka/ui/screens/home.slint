@@ -51,14 +51,13 @@ component BlockHead inherits VerticalLayout {
         if root.cards.length > 0 && (strip.can-prev || strip.can-next): HorizontalLayout {
             spacing: 10px;
             alignment: end;
-            StripArrow {
+            // Недоступная стрелка не рисуется: выключенная кнопка выглядела сломанной.
+            if strip.can-prev: StripArrow {
                 glyph: "‹"; accessible-label: "Листать влево";
-                opacity: strip.can-prev ? 1 : 0.35;
                 clicked => { strip.prev(); }
             }
-            StripArrow {
+            if strip.can-next: StripArrow {
                 glyph: "›"; accessible-label: "Листать вправо";
-                opacity: strip.can-next ? 1 : 0.35;
                 clicked => { strip.next(); }
             }
         }
@@ -102,10 +101,12 @@ component Overview inherits ScrollView {
           border-bottom-left-radius: Theme.tone ? 0px : 64px;
           border-width: Theme.tone ? Theme.stroke : 0px;
           border-color: Theme.ink;
-          drop-shadow-offset-x: Theme.tone ? 6px : 0px;
-          drop-shadow-offset-y: Theme.tone ? 6px : Theme.dark ? 0px : 2px;
+          // В ночной печати у панели только рамка: светлая сплошная тень
+          // читалась как вторая обводка.
+          drop-shadow-offset-x: Theme.tone && !Theme.dark ? 6px : 0px;
+          drop-shadow-offset-y: Theme.tone ? (Theme.dark ? 0px : 6px) : Theme.dark ? 0px : 2px;
           drop-shadow-blur: Theme.tone ? 0px : Theme.dark ? 0px : 8px;
-          drop-shadow-color: Theme.tone ? (Theme.dark ? Theme.ink.transparentize(65%) : Theme.ink) : Theme.elevation.transparentize(50%);
+          drop-shadow-color: Theme.tone ? (Theme.dark ? transparent : Theme.ink) : Theme.elevation.transparentize(60%);
           VerticalLayout {
             padding-top: 20px;
             padding-bottom: 12px;

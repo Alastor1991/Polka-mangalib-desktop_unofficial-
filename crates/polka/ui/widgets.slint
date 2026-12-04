@@ -144,7 +144,7 @@ export component TabItem inherits Rectangle {
     height: Theme.tone ? 36px : quiet ? 36px : 40px;
     min-width: label.preferred-width + (Theme.tone ? 28px : quiet ? 24px : 32px);
     border-radius: Theme.pill ? self.height / 2 : 0px;
-    background: selected ? (quiet ? Theme.scheme.surface-container-highest : Theme.selected-bg) : touch.has-hover ? Theme.surface-2 : transparent;
+    background: selected ? (quiet ? Theme.scheme.secondary-container : Theme.selected-bg) : touch.has-hover ? Theme.surface-2 : transparent;
     drop-shadow-offset-x: selected && Theme.tone ? 3px : 0px;
     drop-shadow-offset-y: selected && Theme.tone ? 3px : 0px;
     drop-shadow-color: selected && Theme.tone ? Theme.shadow-accent : transparent;
@@ -157,7 +157,7 @@ export component TabItem inherits Rectangle {
         font-family: Theme.tone ? Theme.font-display : Theme.font-text;
         font-size: Theme.tone ? 12px : 14px;
         font-weight: Theme.weight-label;
-        color: root.selected ? (root.quiet ? Theme.scheme.on-surface : Theme.selected-fg) : root.quiet ? Theme.text-dim : Theme.text;
+        color: root.selected ? (root.quiet ? Theme.scheme.on-secondary-container : Theme.selected-fg) : root.quiet ? Theme.text-dim : Theme.text;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -287,7 +287,7 @@ export component Cover inherits Rectangle {
         source: root.source;
         image-fit: cover;
     }
-    if Theme.tone: Rectangle { border-width: Theme.dark ? 2px : Theme.stroke; border-color: Theme.dark ? Theme.ink.transparentize(30%) : Theme.ink; }
+    if Theme.tone: Rectangle { border-width: 2px; border-color: Theme.dark ? Theme.ink.transparentize(40%) : Theme.ink; }
 }
 
 // Тайтл в сетке: каталог, библиотека, ленты.
@@ -361,6 +361,9 @@ export component TitleCard inherits Rectangle {
         }
         Text {
             text: root.data.name;
+            // Две строки под название у всех карточек: подписи в ряду на одной линии.
+            height: 38px;
+            vertical-alignment: top;
             font-size: 14px;
             font-weight: 600;
             color: root.hover && !Theme.tone ? Theme.accent : Theme.text;
@@ -804,8 +807,8 @@ export component StripArrow inherits Rectangle {
     accessible-action-default => { clicked(); }
     Text {
         text: root.glyph;
-        font-size: 24px;
-        font-weight: 700;
+        font-size: 30px;
+        font-weight: 800;
         color: Theme.tone ? Theme.ink : Theme.selected-fg;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -839,9 +842,6 @@ export component CardStrip inherits Rectangle {
             reject
         }
         strip := Flickable {
-            // Справа лента обрезается с тем же запасом, что слева от первой обложки.
-            x: 0px;
-            width: parent.width - root.bleed;
             content-width: max(self.width, root.items.length * root.step - 20px + 2 * root.bleed);
             content-height: self.height;
             interactive: false;
@@ -879,8 +879,9 @@ export component TextTab inherits Rectangle {
     accessible-item-selected: selected;
     accessible-action-default => { clicked(); }
     label := Text {
-        text: root.text;
-        font-size: Theme.font-body;
+        text: Theme.tone ? root.text.to-uppercase() : root.text;
+        font-family: Theme.tone ? Theme.font-mono : Theme.font-text;
+        font-size: Theme.tone ? 12px : Theme.font-body;
         font-weight: root.selected ? 700 : 500;
         color: root.selected ? Theme.text : touch.has-hover ? Theme.text-dim : Theme.text-faint;
         horizontal-alignment: center;
