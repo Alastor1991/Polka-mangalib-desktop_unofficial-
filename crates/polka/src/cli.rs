@@ -204,7 +204,13 @@ pub fn export_epub(args: &[String]) -> Result<()> {
     let config = Config::load()?;
     let db = Db::open(&config.db_path())?;
     let library = Library::new(config.library_dir());
-    polka_core::epub::export_downloaded(&db, &library, slug, std::path::Path::new(output))?;
-    println!("Книга записана в {output}");
+    let report = polka_core::epub::export_downloaded(&db, &library, slug, std::path::Path::new(output))?;
+    println!("Книга записана в {output}, глав: {}", report.chapters);
+    if report.skipped_images > 0 {
+        println!(
+            "Иллюстраций без файла на диске: {}. В книге их нет, скачать их не удалось.",
+            report.skipped_images
+        );
+    }
     Ok(())
 }

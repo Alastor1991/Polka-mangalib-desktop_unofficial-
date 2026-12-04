@@ -1,6 +1,6 @@
 //! Чтение ранобэ из библиотеки и с сайта. Позиция хранится в абзацах, с единицы.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -10,28 +10,50 @@ use libsocial::ranobe::RanobeChapter;
 
 use crate::Core;
 use crate::db::Progress;
-use crate::library::{CHAPTER_MARKER, chapter_key, find_page};
+use crate::library::{CHAPTER_MARKER, ChapterImages, chapter_key, find_page};
 use crate::paging::Ticket;
 use crate::reader::{ReaderStart, Source};
 use crate::sync::Mark;
 
+/// Скачанная глава: текст с путями к файлам картинок и картинки, которых на диске нет.
+pub(crate) struct LocalChapter {
+    pub chapter: RanobeChapter,
+    /// Адреса картинок (как в `image_urls`), которых на диске нет. В тексте у них
+    /// остаётся адрес сайта.
+    pub missing: HashSet<String>,
+}
+
 /// Разбирает скачанный документ и подставляет в него пути к картинкам из той же главы.
-pub(crate) fn local_chapter(dir: &Path) -> Result<RanobeChapter> {
+/// Какой файл у какой картинки, говорит `images.json`. У глав, скачанных до него,
+/// файл ищется по номеру картинки в главе. Картинка без файла главу не портит: она
+/// попадает в `missing`, а что с ней делать, решает тот, кто показывает.
+pub(crate) fn local_chapter(dir: &Path) -> Result<LocalChapter> {
     let data =
         std::fs::read(dir.join(CHAPTER_MARKER)).with_context(|| format!("нет текста главы в {}", dir.display()))?;
     let mut chapter = RanobeChapter::from_value(&serde_json::from_slice(&data)?)?;
+    let images = ChapterImages::read(dir);
     let mut files = HashMap::new();
+    let mut missing = HashSet::new();
     for (index, url) in chapter.image_urls().into_iter().enumerate() {
-        let path = find_page(dir, index).with_context(|| format!("нет картинки {} в {}", index + 1, dir.display()))?;
-        files.insert(
-            url,
-            path.to_str()
-                .context("путь к картинке содержит символы вне UTF-8")?
-                .to_owned(),
-        );
+        let path = match &images {
+            Some(images) => images.file(dir, &url),
+            None => find_page(dir, index),
+        };
+        match path {
+            Some(path) => {
+                let path = path
+                    .to_str()
+                    .context("путь к картинке содержит символы вне UTF-8")?
+                    .to_owned();
+                files.insert(url, path);
+            }
+            None => {
+                missing.insert(url);
+            }
+        }
     }
     chapter.replace_image_urls(&files);
-    Ok(chapter)
+    Ok(LocalChapter { chapter, missing })
 }
 
 pub struct RanobeSession {
@@ -91,8 +113,14 @@ impl RanobeSession {
             .and_then(|p| u32::try_from(p.position).ok());
         if let Some(dir) = self.start.local.get(&self.chapter().id) {
             match local_chapter(dir) {
-                Ok(chapter) => {
-                    self.text = Some(chapter);
+                Ok(mut local) => {
+                    // Без сети картинку, которую не скачали, не показать: она убирается
+                    // из текста. В сети у неё остаётся адрес сайта, и оболочка грузит
+                    // её так же, как в главе из сети.
+                    if self.start.offline {
+                        local.chapter.remove_pictures(&local.missing);
+                    }
+                    self.text = Some(local.chapter);
                     return (Source::Ready, resume);
                 }
                 Err(_) if self.start.offline => {
@@ -334,7 +362,7 @@ mod tests {
         std::fs::write(&second, b"sticker").unwrap();
         let mut start = start();
         start.offline = true;
-        start.local.insert(1, chapter_dir);
+        start.local.insert(1, chapter_dir.clone());
         let mut s = RanobeSession::new(start).unwrap();
         assert!(matches!(s.open_chapter(&core), (Source::Ready, None)));
         let doc = s.text().unwrap();
@@ -360,10 +388,80 @@ mod tests {
         s.record_paragraph(&core, 0).unwrap();
         s.record_paragraph(&core, 3).unwrap();
         assert!(matches!(s.open_chapter(&core), (Source::Ready, Some(1))));
+        // Без файла стикера глава открывается, а сам стикер без сети убран.
         std::fs::remove_file(&second).unwrap();
+        assert!(matches!(s.open_chapter(&core), (Source::Ready, Some(1))));
+        let doc = s.text().unwrap();
+        let shown: Vec<_> = doc.pictures().into_iter().map(|pic| Path::new(&pic.url)).collect();
+        assert_eq!(shown, [first.as_path(), first.as_path()]);
+        assert_eq!(doc.doc.blocks.len(), doc.spans.len());
+        // Испорченный текст без сети не открыть.
+        std::fs::write(chapter_dir.join(CHAPTER_MARKER), b"{").unwrap();
         assert!(matches!(s.open_chapter(&core), (Source::Unavailable(_), Some(1))));
         assert!(s.text().is_none());
         assert!(matches!(s.go(&core, 1), Some((Source::Unavailable(_), None))));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Глава из образца с картинкой и текстом, скачанная в `chapter_dir`.
+    fn downloaded(chapter_dir: &Path, images: Option<&ChapterImages>) -> String {
+        std::fs::create_dir_all(chapter_dir).unwrap();
+        let url = "https://ranobelib.me/uploads/a.jpg".to_string();
+        let data = json!({"id":101, "content":format!("<p>Один</p><img src='{url}'><p>Два</p>")});
+        std::fs::write(chapter_dir.join(CHAPTER_MARKER), serde_json::to_vec(&data).unwrap()).unwrap();
+        if let Some(images) = images {
+            std::fs::write(
+                chapter_dir.join(crate::library::IMAGES_FILE),
+                serde_json::to_vec(images).unwrap(),
+            )
+            .unwrap();
+        }
+        url
+    }
+
+    #[tokio::test]
+    async fn online_missing_picture_keeps_site_address() {
+        let dir = dir("online-missing");
+        let core = Core::for_tests(&dir, "http://127.0.0.1:9/api");
+        let chapter_dir = dir.join("глава");
+        let url = downloaded(
+            &chapter_dir,
+            Some(&ChapterImages {
+                missing: [("https://ranobelib.me/uploads/a.jpg".into(), "404".into())].into(),
+                ..Default::default()
+            }),
+        );
+        // Файл 0001 есть, но по сохранённой карте он картинке не принадлежит.
+        std::fs::write(chapter_dir.join("0001.jpg"), b"stale").unwrap();
+        let mut start = start();
+        start.local.insert(1, chapter_dir.clone());
+        let mut s = RanobeSession::new(start).unwrap();
+        assert!(matches!(s.open_chapter(&core), (Source::Ready, None)));
+        let pictures: Vec<_> = s
+            .text()
+            .unwrap()
+            .pictures()
+            .into_iter()
+            .map(|p| p.url.clone())
+            .collect();
+        assert_eq!(pictures, [url]);
+        let local = local_chapter(&chapter_dir).unwrap();
+        assert_eq!(local.missing.len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn damaged_local_copy_falls_back_to_network() {
+        let dir = dir("damaged");
+        let core = Core::for_tests(&dir, "http://127.0.0.1:9/api");
+        let chapter_dir = dir.join("глава");
+        downloaded(&chapter_dir, None);
+        std::fs::write(chapter_dir.join(CHAPTER_MARKER), b"").unwrap();
+        let mut start = start();
+        start.local.insert(1, chapter_dir);
+        let mut s = RanobeSession::new(start).unwrap();
+        assert!(matches!(s.open_chapter(&core), (Source::Remote, None)));
+        assert!(s.text().is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 

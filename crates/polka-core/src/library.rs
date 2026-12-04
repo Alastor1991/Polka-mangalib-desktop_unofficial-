@@ -5,9 +5,11 @@
 //! library/<сайт>/<slug>/cover.jpg
 //! library/<сайт>/<slug>/v1-c12/0001.jpg   страницы главы
 //! library/<сайт>/<slug>/v1-c12/chapter.json  пишется последним: глава скачана целиком
+//! library/ranobelib/<slug>/v1-c12-b7-10/images.json  какие иллюстрации в каком файле
 //! library/animelib/<slug>/s1-e3-p5371.mp4 эпизод, рядом субтитры .vtt/.ass
 //! ```
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +19,40 @@ use libsocial::models::{Chapter, Episode, Player};
 use serde::{Deserialize, Serialize};
 
 pub const CHAPTER_MARKER: &str = "chapter.json";
+/// Какие иллюстрации главы ранобэ лежат на диске и каких нет (`ChapterImages`).
+pub const IMAGES_FILE: &str = "images.json";
+
+/// Иллюстрации главы ранобэ на диске. Загрузчик пишет файл до `chapter.json`, так
+/// что у готовой главы он уже полный. Главы, скачанные до появления файла, его не
+/// имеют: у них картинка с номером `i` в `image_urls` лежит в файле с номером `i + 1`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChapterImages {
+    /// Адрес картинки и имя её файла в каталоге главы.
+    #[serde(default)]
+    pub files: BTreeMap<String, String>,
+    /// Адрес картинки, которую скачать не вышло, и почему.
+    #[serde(default)]
+    pub missing: BTreeMap<String, String>,
+    /// Сколько попыток задания картинка не скачалась из-за временного сбоя. У готовой
+    /// главы пусто: такие картинки уже в `files` или в `missing`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attempts: BTreeMap<String, u32>,
+}
+
+impl ChapterImages {
+    /// Читает `images.json`. Нет файла или он испорчен – `None`.
+    pub fn read(dir: &Path) -> Option<ChapterImages> {
+        let bytes = std::fs::read(dir.join(IMAGES_FILE)).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Файл картинки, если он на месте. Имя из файла не выводит за каталог главы.
+    pub fn file(&self, dir: &Path, url: &str) -> Option<PathBuf> {
+        let name = self.files.get(url)?;
+        let path = dir.join(name);
+        (Path::new(name).file_name() == Some(name.as_ref()) && is_page_file(&path) && path.is_file()).then_some(path)
+    }
+}
 
 /// Что именно скачать. Хранится в базе вместе с записью очереди.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

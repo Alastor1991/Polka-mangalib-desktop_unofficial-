@@ -12,15 +12,15 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use futures::{StreamExt, TryStreamExt};
-use libsocial::models::{PageImage, PlayerKind, image_format};
-use libsocial::ranobe::RanobeChapter;
+use libsocial::models::{PlayerKind, image_format};
+use libsocial::ranobe::{RanobeChapter, is_fetchable_url};
 use libsocial::{Client, Site};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Notify, broadcast};
 
 use crate::db::{Db, DownloadRow, DownloadState, TitleRow};
-use crate::library::{self, CHAPTER_MARKER, Job, Library};
+use crate::library::{self, CHAPTER_MARKER, ChapterImages, IMAGES_FILE, Job, Library};
 
 /// Сколько ждать очередной кусок видео, прежде чем считать соединение зависшим.
 const CHUNK_TIMEOUT: Duration = Duration::from_secs(60);
@@ -28,6 +28,10 @@ const CHUNK_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_secs(10);
 /// Пауза между заданиями, чтобы не идти к серверу сплошным потоком.
 const BETWEEN_JOBS: Duration = Duration::from_millis(300);
+/// Сколько попыток задания подряд даётся иллюстрации ранобэ при временных сбоях на
+/// серверах сети. После последней глава сохраняется без неё: иначе одна картинка
+/// держала бы главу вечно.
+const ILLUSTRATION_ATTEMPTS: u32 = 3;
 
 /// Сообщение для интерфейса: у задания поменялось состояние или прогресс.
 #[derive(Debug, Clone)]
@@ -457,29 +461,13 @@ impl Downloader {
             return Ok(Outcome::Done);
         }
         tokio::fs::create_dir_all(&dir).await?;
-        let marker = dir.join(CHAPTER_MARKER);
-        let images: Vec<ChapterImage> = match job {
+        match job {
             Job::Chapter {
                 volume,
                 number,
                 branch_id,
                 ..
-            } => {
-                let content = self
-                    .client
-                    .chapter_pages_by(row.site, &row.slug, volume, number, *branch_id)
-                    .await
-                    .context("список страниц")?;
-                if content.pages.is_empty() {
-                    return Err(anyhow!("в главе нет страниц"));
-                }
-                let data = serde_json::json!({
-                    "volume": volume, "number": number, "name": content.name,
-                    "branch_id": branch_id, "pages": content.pages.len(),
-                });
-                tokio::fs::write(part_path(&marker), serde_json::to_vec_pretty(&data)?).await?;
-                content.pages.into_iter().map(ChapterImage::Page).collect()
-            }
+            } => self.manga_chapter(row, &dir, volume, number, *branch_id, stop).await,
             Job::RanobeChapter {
                 volume,
                 number,
@@ -487,36 +475,38 @@ impl Downloader {
                 item_id,
                 ..
             } => {
-                let data = self
-                    .client
-                    .ranobe_chapter_data(&row.slug, volume, number, *branch_id)
+                self.ranobe_chapter(row, &dir, (volume, number, *branch_id), *item_id, stop)
                     .await
-                    .context("текст главы")?;
-                let chapter = RanobeChapter::from_value(&data)?;
-                chapter.check_item_id(*item_id)?;
-                let urls = chapter.image_urls();
-                let part = part_path(&marker);
-                // Переводчик мог поменять иллюстрации между попытками загрузки.
-                // Номер файла можно использовать повторно, пока по нему тот же URL.
-                match tokio::fs::read(&part).await {
-                    Ok(bytes) => {
-                        let old = RanobeChapter::from_value(&serde_json::from_slice(&bytes)?)?;
-                        for (i, url) in old.image_urls().iter().enumerate() {
-                            if urls.get(i) != Some(url)
-                                && let Some(page) = library::find_page(&dir, i)
-                            {
-                                tokio::fs::remove_file(page).await?;
-                            }
-                        }
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e.into()),
-                }
-                write_file(&part, &serde_json::to_vec_pretty(&data)?).await?;
-                urls.into_iter().map(ChapterImage::Illustration).collect()
             }
             Job::Episode { .. } => unreachable!("вызывается только для глав"),
-        };
+        }
+    }
+
+    /// Страницы манги: глава готова, только когда скачаны все страницы.
+    async fn manga_chapter(
+        &self,
+        row: &DownloadRow,
+        dir: &Path,
+        volume: &str,
+        number: &str,
+        branch_id: Option<u64>,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<Outcome> {
+        let marker = dir.join(CHAPTER_MARKER);
+        let content = self
+            .client
+            .chapter_pages_by(row.site, &row.slug, volume, number, branch_id)
+            .await
+            .context("список страниц")?;
+        if content.pages.is_empty() {
+            return Err(anyhow!("в главе нет страниц"));
+        }
+        let data = serde_json::json!({
+            "volume": volume, "number": number, "name": content.name,
+            "branch_id": branch_id, "pages": content.pages.len(),
+        });
+        write_file(&part_path(&marker), &serde_json::to_vec_pretty(&data)?).await?;
+        let images = content.pages;
         let total = images.len() as u64;
         let done = Arc::new(std::sync::atomic::AtomicU64::new(0));
         self.report(row, 0, total);
@@ -527,7 +517,7 @@ impl Downloader {
             .into_iter()
             .enumerate()
             .map(|(i, page)| {
-                let dir = dir.clone();
+                let dir = dir.to_path_buf();
                 let done = done.clone();
                 let this = self.clone();
                 let row = row.clone();
@@ -537,13 +527,11 @@ impl Downloader {
                         return Ok::<bool, anyhow::Error>(false);
                     }
                     if library::find_page(&dir, i).is_none() {
-                        let bytes = match page {
-                            ChapterImage::Page(page) => {
-                                this.client.fetch_page(row.site, &page, &this.image_server).await
-                            }
-                            ChapterImage::Illustration(url) => this.client.fetch_bytes(row.site, &url).await,
-                        }
-                        .with_context(|| format!("картинка {}", i + 1))?;
+                        let bytes = this
+                            .client
+                            .fetch_page(row.site, &page, &this.image_server)
+                            .await
+                            .with_context(|| format!("картинка {}", i + 1))?;
                         // Расширение по содержимому: сервер сжатия отдаёт JPEG под именем .png.
                         let ext = image_format(&bytes)
                             .ok_or_else(|| anyhow!("страница {}: сервер вернул не картинку", i + 1))?;
@@ -565,6 +553,153 @@ impl Downloader {
         // Отметка пишется последней: по ней читалка понимает, что глава целая.
         tokio::fs::rename(part_path(&marker), marker).await?;
         Ok(Outcome::Done)
+    }
+
+    /// Текст главы ранобэ и иллюстрации. Иллюстрации необязательны: картинка, которой
+    /// нет на сервере, которая оказалась не картинкой или лежит на чужом сервере, что
+    /// не отвечает, записывается в недостающие, и глава сохраняется без неё. Временный
+    /// сбой на серверах сети валит задание, как у манги, но не больше
+    /// `ILLUSTRATION_ATTEMPTS` раз подряд для одной картинки.
+    async fn ranobe_chapter(
+        &self,
+        row: &DownloadRow,
+        dir: &Path,
+        (volume, number, branch_id): (&str, &str, Option<u64>),
+        item_id: Option<u64>,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<Outcome> {
+        let marker = dir.join(CHAPTER_MARKER);
+        let part = part_path(&marker);
+        let data = self
+            .client
+            .ranobe_chapter_data(&row.slug, volume, number, branch_id)
+            .await
+            .context("текст главы")?;
+        let chapter = RanobeChapter::from_value(&data)?;
+        chapter.check_item_id(item_id)?;
+        let urls = chapter.image_urls();
+        // Переводчик мог поменять иллюстрации между попытками: файлы картинок, которых
+        // в новой версии нет, стираются до того, как новый документ заменит прежний.
+        let mut state = resume_images(dir, &part, &urls)?;
+        write_file(&part, &serde_json::to_vec_pretty(&data)?).await?;
+
+        // Номера файлов для новых картинок: по месту в главе, если номер не занят
+        // файлом, который остался от прошлой попытки.
+        let mut used: HashSet<String> = state.files.values().map(|name| page_stem(name).to_owned()).collect();
+        let mut todo = Vec::new();
+        for (i, url) in urls.iter().enumerate() {
+            if state.files.contains_key(url) || state.missing.contains_key(url) {
+                continue;
+            }
+            let mut n = i;
+            while used.contains(page_stem(&library::page_file_name(n, ""))) {
+                n = if n < urls.len() { urls.len() } else { n + 1 };
+            }
+            used.insert(page_stem(&library::page_file_name(n, "")).to_owned());
+            todo.push((url.clone(), n));
+        }
+
+        let total = urls.len() as u64;
+        let done = Arc::new(std::sync::atomic::AtomicU64::new(total - todo.len() as u64));
+        self.report(row, total - todo.len() as u64, total);
+        let own_hosts = network_hosts(&self.client);
+        // После первой ошибки, которая валит задание, новые картинки не запрашиваются:
+        // задание всё равно повторится, а сервер, у которого сбой, не стоит нагружать.
+        let halt = Arc::new(AtomicBool::new(false));
+        let jobs: Vec<_> = todo
+            .into_iter()
+            .map(|(url, n)| {
+                let dir = dir.to_path_buf();
+                let (done, halt, stop) = (done.clone(), halt.clone(), stop.clone());
+                let this = self.clone();
+                let row = row.clone();
+                let own = is_network_host(&own_hosts, &url);
+                let last_try = state.attempts.get(&url).copied().unwrap_or(0) + 1 >= ILLUSTRATION_ATTEMPTS;
+                async move {
+                    if stop.load(Ordering::SeqCst) || halt.load(Ordering::SeqCst) {
+                        return (url, Fetched::Skipped);
+                    }
+                    let fetched = match this.illustration(&row, &dir, &url, n, own).await {
+                        // Последняя попытка: картинка уходит в недостающие и задание не валит.
+                        Fetched::Transient(_) if last_try => {
+                            Fetched::Missing(format!("сервер не отдал картинку за {ILLUSTRATION_ATTEMPTS} попытки"))
+                        }
+                        other => other,
+                    };
+                    if matches!(fetched, Fetched::Transient(_) | Fetched::Fatal(_)) {
+                        halt.store(true, Ordering::SeqCst);
+                    } else {
+                        let n = done.fetch_add(1, Ordering::SeqCst) + 1;
+                        this.report(&row, n, total);
+                    }
+                    (url, fetched)
+                }
+            })
+            .collect();
+        let results: Vec<(String, Fetched)> = futures::stream::iter(jobs)
+            .buffer_unordered(self.concurrency)
+            .collect()
+            .await;
+
+        let mut error = None;
+        let mut skipped = false;
+        for (url, fetched) in results {
+            match fetched {
+                Fetched::Saved(name) => {
+                    state.attempts.remove(&url);
+                    state.files.insert(url, name);
+                }
+                Fetched::Missing(reason) => {
+                    state.attempts.remove(&url);
+                    state.missing.insert(url, reason);
+                }
+                Fetched::Transient(e) => {
+                    *state.attempts.entry(url).or_default() += 1;
+                    error.get_or_insert(e);
+                }
+                Fetched::Fatal(e) => {
+                    error.get_or_insert(e);
+                }
+                // Пропущена из-за паузы или чужой ошибки: попытка не засчитывается.
+                Fetched::Skipped => skipped = true,
+            }
+        }
+        // Состояние пишется и при ошибке: следующая попытка знает, что уже скачано и
+        // сколько раз картинка не далась.
+        write_file(&dir.join(IMAGES_FILE), &serde_json::to_vec_pretty(&state)?).await?;
+        if let Some(e) = error {
+            return Err(e);
+        }
+        if stop.load(Ordering::SeqCst) || skipped {
+            return Ok(Outcome::Stopped);
+        }
+        // Отметка пишется последней: по ней читалка понимает, что глава целая.
+        tokio::fs::rename(part, marker).await?;
+        Ok(Outcome::Done)
+    }
+
+    /// Качает одну иллюстрацию в файл с номером `n` и решает, что делать при неудаче.
+    async fn illustration(&self, row: &DownloadRow, dir: &Path, url: &str, n: usize, own: bool) -> Fetched {
+        if !is_fetchable_url(url) {
+            return Fetched::Missing("адрес картинки не http".into());
+        }
+        let bytes = match self.client.fetch_bytes(row.site, url).await {
+            Ok(bytes) => bytes,
+            Err(e) if file_missing(&e) => return Fetched::Missing(format!("сервер не отдал картинку: {e}")),
+            // Чужой сервер, который не отвечает, может не ответить никогда.
+            Err(e) if !own => return Fetched::Missing(format!("сервер картинки не отвечает: {e}")),
+            Err(e @ libsocial::Error::RateLimited { .. }) => return Fetched::Fatal(anyhow::Error::new(e)),
+            Err(e) => return Fetched::Transient(anyhow::Error::new(e).context("иллюстрация")),
+        };
+        // Расширение по содержимому. SVG и страницы с ошибкой картинкой не считаются.
+        let Some(ext) = image_format(&bytes) else {
+            return Fetched::Missing("сервер вернул не картинку".into());
+        };
+        let name = library::page_file_name(n, ext);
+        match write_file(&dir.join(&name), &bytes).await {
+            Ok(()) => Fetched::Saved(name),
+            Err(e) => Fetched::Fatal(e),
+        }
     }
 
     async fn episode(&self, row: &DownloadRow, job: &Job, stop: &AtomicBool) -> Result<Outcome> {
@@ -606,7 +741,7 @@ impl Downloader {
             match self.client.fetch_bytes(Site::AnimeLib, &sub.url).await {
                 Ok(bytes) => write_file(&path, &bytes).await?,
                 // Файла на сервере нет: серия без субтитров лучше, чем никакой.
-                Err(e) if subtitle_missing(&e) => eprintln!("субтитры {} пропущены: {e}", sub.url),
+                Err(e) if file_missing(&e) => eprintln!("субтитры {} пропущены: {e}", sub.url),
                 Err(e) => return Err(anyhow::Error::new(e).context("субтитры")),
             }
         }
@@ -718,9 +853,18 @@ impl Downloader {
     }
 }
 
-enum ChapterImage {
-    Page(PageImage),
-    Illustration(String),
+/// Чем кончилась загрузка одной иллюстрации.
+enum Fetched {
+    /// Файл записан под этим именем.
+    Saved(String),
+    /// Картинки не будет: глава сохраняется без неё.
+    Missing(String),
+    /// Временный сбой на сервере сети: задание повторится, попытка засчитана.
+    Transient(anyhow::Error),
+    /// Сбой не из-за картинки (диск, просьба сервиса подождать): попытка не засчитана.
+    Fatal(anyhow::Error),
+    /// Не запрашивалась: пауза или задание уже провалено.
+    Skipped,
 }
 
 enum Outcome {
@@ -773,8 +917,8 @@ fn check_job(site: Site, job: &Job) -> Result<()> {
     Ok(())
 }
 
-/// Ошибка говорит о самом файле субтитров, а не о сбое сети или сервера.
-fn subtitle_missing(e: &libsocial::Error) -> bool {
+/// Ошибка говорит о самом файле (субтитров, иллюстрации), а не о сбое сети или сервера.
+fn file_missing(e: &libsocial::Error) -> bool {
     match e {
         libsocial::Error::NotFound | libsocial::Error::Forbidden => true,
         libsocial::Error::Http { status, .. } | libsocial::Error::Rejected { status, .. } => {
@@ -811,14 +955,118 @@ fn sidecar_path(part: &Path) -> PathBuf {
 }
 
 /// Пишет файл через `.part`, чтобы оборванная запись не выглядела готовой страницей.
+/// Перед переименованием данные сбрасываются на диск: иначе после сбоя питания
+/// переименование могло бы дойти до диска раньше содержимого, и под готовым именем
+/// оказался бы пустой файл.
 async fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         tokio::fs::create_dir_all(dir).await?;
     }
     let part = part_path(path);
-    tokio::fs::write(&part, bytes).await?;
+    let mut file = tokio::fs::File::create(&part).await?;
+    file.write_all(bytes).await?;
+    file.sync_all().await?;
+    drop(file);
     tokio::fs::rename(&part, path).await?;
     Ok(())
+}
+
+/// Номер файла без расширения: `0001` из `0001.jpg`.
+fn page_stem(name: &str) -> &str {
+    name.split('.').next().unwrap_or(name)
+}
+
+/// Что от прошлой попытки годится для новой версии главы с картинками `urls`.
+/// Соответствие адресов и файлов берётся из `images.json`, а у главы, начатой до его
+/// появления, по порядку картинок в прежнем `chapter.json.part`. Испорченный или
+/// пустой прежний документ считается отсутствующим. Файлы, которые не достались ни
+/// одной картинке новой версии, стираются: иначе их подхватила бы чужая картинка.
+fn resume_images(dir: &Path, part: &Path, urls: &[String]) -> Result<ChapterImages> {
+    let old = ChapterImages::read(dir).unwrap_or_else(|| {
+        let mut old = ChapterImages::default();
+        let previous = std::fs::read(part)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|value| RanobeChapter::from_value(&value).ok());
+        if let Some(previous) = previous {
+            for (i, url) in previous.image_urls().into_iter().enumerate() {
+                if let Some(name) =
+                    library::find_page(dir, i).and_then(|p| p.file_name().and_then(|n| n.to_str()).map(str::to_owned))
+                {
+                    old.files.insert(url, name);
+                }
+            }
+        }
+        old
+    });
+    let wanted: HashSet<&String> = urls.iter().collect();
+    let mut state = ChapterImages::default();
+    for url in old.files.keys().filter(|url| wanted.contains(url)) {
+        if old.file(dir, url).is_some() {
+            state.files.insert(url.clone(), old.files[url].clone());
+        }
+    }
+    for (url, reason) in old.missing {
+        if wanted.contains(&url) && !state.files.contains_key(&url) {
+            state.missing.insert(url, reason);
+        }
+    }
+    for (url, attempts) in old.attempts {
+        if wanted.contains(&url) && !state.files.contains_key(&url) && !state.missing.contains_key(&url) {
+            state.attempts.insert(url, attempts);
+        }
+    }
+    let keep: HashSet<&str> = state.files.values().map(String::as_str).collect();
+    for page in library::chapter_pages(dir)? {
+        if !page
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| keep.contains(n))
+        {
+            std::fs::remove_file(page)?;
+        }
+    }
+    Ok(state)
+}
+
+/// Домены сети lib.social: сайты, зеркала API, вход и серверы картинок. Сюда же
+/// попадают зеркала API из настроек, как есть, вместе с портом.
+fn network_hosts(client: &Client) -> Vec<String> {
+    let builtin = Site::ALL
+        .iter()
+        .flat_map(|site| libsocial::mirrors::web(*site).iter())
+        .chain(libsocial::mirrors::API)
+        .chain(libsocial::mirrors::AUTH)
+        .map(|url| {
+            let host = url_host(url).0;
+            let labels: Vec<&str> = host.rsplitn(3, '.').take(2).collect();
+            labels.into_iter().rev().collect::<Vec<_>>().join(".")
+        });
+    let custom = client.config().api_mirrors.iter().map(|url| url_host(url).1);
+    let mut hosts: Vec<String> = builtin.chain(custom).collect();
+    hosts.sort();
+    hosts.dedup();
+    hosts
+}
+
+/// Сервер картинки принадлежит сети: временный сбой на нём стоит переждать.
+fn is_network_host(hosts: &[String], url: &str) -> bool {
+    let (bare, with_port) = url_host(url);
+    hosts
+        .iter()
+        .any(|h| *h == with_port || *h == bare || bare.ends_with(&format!(".{h}")))
+}
+
+/// Хост адреса в нижнем регистре: без порта и с портом.
+fn url_host(url: &str) -> (String, String) {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let with_port = authority.rsplit('@').next().unwrap_or(authority).to_ascii_lowercase();
+    let bare = match with_port.rsplit_once(':') {
+        Some((host, port)) if port.chars().all(|c| c.is_ascii_digit()) => host.to_owned(),
+        _ => with_port.clone(),
+    };
+    (bare, with_port)
 }
 
 /// Стирает каталог главы или файл эпизода вместе с недокачанным куском, его
@@ -1170,13 +1418,18 @@ mod job_tests {
                 .mount(&e.server)
                 .await;
         }
-        // Третья картинка из первой версии главы отдаёт 404.
+        // Третья картинка первой версии главы лежит на сервере сети, а он временно
+        // просит подождать: задание падает и повторится. Её место займёт новая
+        // картинка второй версии.
+        mount_transient(&e.server, "/illus/3.png").await;
         e.downloader
             .enqueue_many(&title(site, MANGA), vec![("Глава 1".into(), job)])
             .unwrap();
         wait_state(&e.db, site, MANGA, &item, DownloadState::Failed).await;
         assert!(!library::chapter_complete(&dir));
         assert_eq!(std::fs::read(dir.join("0002.jpg")).unwrap(), jpeg(2));
+        let state = ChapterImages::read(&dir).unwrap();
+        assert_eq!(state.attempts, [(illus(&e, 3), 1)].into());
 
         e.downloader.resume(site, MANGA, &item).unwrap();
         let row = wait_state(&e.db, site, MANGA, &item, DownloadState::Done).await;
@@ -1187,6 +1440,188 @@ mod job_tests {
         );
         assert_eq!(std::fs::read(dir.join("0002.jpg")).unwrap(), jpeg(4));
         assert!(!part_path(&dir.join(CHAPTER_MARKER)).exists());
+        assert_eq!(
+            ChapterImages::read(&dir).unwrap(),
+            ChapterImages {
+                files: [(illus(&e, 1), "0001.jpg".into()), (illus(&e, 4), "0002.jpg".into())].into(),
+                ..Default::default()
+            }
+        );
+        e.server.verify().await;
+    }
+
+    fn illus(e: &Env, n: u8) -> String {
+        format!("{}/illus/{n}.png", e.server.uri())
+    }
+
+    /// Сервер сети просит подождать ноль секунд: клиент сразу повторяет запрос, а
+    /// после повторов загрузчик видит временный сбой.
+    async fn mount_transient(server: &MockServer, at: &str) {
+        Mock::given(path(at))
+            .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "0"))
+            .mount(server)
+            .await;
+    }
+
+    async fn mount_ranobe(server: &MockServer, html: String) -> serde_json::Value {
+        let data = json!({"id":12,"volume":"1","number":"1","branch_id":7,"content":html});
+        Mock::given(path(format!("/api/manga/{MANGA}/chapter")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":data})))
+            .mount(server)
+            .await;
+        data
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn broken_illustrations_do_not_block_ranobe_text() {
+        let e = env("ranobe-broken-images").await;
+        let site = Site::RanobeLib;
+        // Чужой сервер: localhost вместо 127.0.0.1, которого нет среди зеркал.
+        let foreign = e.server.uri().replace("127.0.0.1", "localhost");
+        let svg = format!("{}/illus/svg.png", e.server.uri());
+        let gone = format!("{}/illus/404.png", e.server.uri());
+        let busy = format!("{foreign}/illus/busy.png");
+        let good = illus(&e, 1);
+        let data_url = "data:image/png;base64,iVBORw0KGgo=";
+        let html = [&gone, &svg, data_url, &busy, &good]
+            .iter()
+            .map(|src| format!(r#"<img src="{src}">"#))
+            .collect::<String>()
+            + "<p>Текст</p>";
+        mount_ranobe(&e.server, html).await;
+        Mock::given(path("/illus/404.png"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&e.server)
+            .await;
+        Mock::given(path("/illus/svg.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw("<svg/>", "image/svg+xml"))
+            .expect(1)
+            .mount(&e.server)
+            .await;
+        mount_transient(&e.server, "/illus/busy.png").await;
+        Mock::given(path("/illus/1.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg(1)))
+            .expect(1)
+            .mount(&e.server)
+            .await;
+        let job = ranobe_job();
+        let item = job.item_key();
+        e.downloader.enqueue(&title(site, MANGA), "Глава 1", job).unwrap();
+        let row = wait_state(&e.db, site, MANGA, &item, DownloadState::Done).await;
+        assert_eq!((row.done, row.total), (5, 5));
+        let dir = PathBuf::from(&row.path);
+        assert!(library::chapter_complete(&dir));
+        let state = ChapterImages::read(&dir).unwrap();
+        assert_eq!(state.files, [(good.clone(), "0005.jpg".to_string())].into());
+        let missing: HashSet<&str> = state.missing.keys().map(String::as_str).collect();
+        assert_eq!(missing, [gone.as_str(), svg.as_str(), data_url, busy.as_str()].into());
+        assert!(state.attempts.is_empty());
+        e.server.verify().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn network_illustration_gives_up_after_bounded_attempts() {
+        let e = env("ranobe-attempts").await;
+        let site = Site::RanobeLib;
+        let html = format!(
+            r#"<img src="{}"><img src="{}"><p>Текст</p>"#,
+            illus(&e, 1),
+            illus(&e, 2)
+        );
+        mount_ranobe(&e.server, html).await;
+        Mock::given(path("/illus/1.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg(1)))
+            .expect(1)
+            .mount(&e.server)
+            .await;
+        mount_transient(&e.server, "/illus/2.png").await;
+        let job = ranobe_job();
+        let item = job.item_key();
+        e.downloader
+            .enqueue(&title(site, MANGA), "Глава 1", job.clone())
+            .unwrap();
+        let dir = e.library.job_path(site, MANGA, &job);
+        for attempt in 1..ILLUSTRATION_ATTEMPTS {
+            let row = wait_state(&e.db, site, MANGA, &item, DownloadState::Failed).await;
+            assert!(row.error.unwrap().contains("иллюстрация"));
+            assert!(!library::chapter_complete(&dir));
+            assert_eq!(ChapterImages::read(&dir).unwrap().attempts[&illus(&e, 2)], attempt);
+            e.downloader.resume(site, MANGA, &item).unwrap();
+        }
+        wait_state(&e.db, site, MANGA, &item, DownloadState::Done).await;
+        let state = ChapterImages::read(&dir).unwrap();
+        assert_eq!(state.files.keys().collect::<Vec<_>>(), [&illus(&e, 1)]);
+        assert!(state.missing.contains_key(&illus(&e, 2)));
+        assert!(state.attempts.is_empty());
+        e.server.verify().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn damaged_previous_document_does_not_block_chapter() {
+        let e = env("ranobe-damaged-part").await;
+        let site = Site::RanobeLib;
+        let job = ranobe_job();
+        let item = job.item_key();
+        let dir = e.library.job_path(site, MANGA, &job);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Прошлая попытка оставила пустой документ и картинки, про которые уже
+        // неизвестно, чьи они.
+        std::fs::write(part_path(&dir.join(CHAPTER_MARKER)), b"").unwrap();
+        std::fs::write(dir.join("0001.jpg"), jpeg(9)).unwrap();
+        std::fs::write(dir.join("0002.png"), jpeg(9)).unwrap();
+        mount_ranobe(&e.server, format!(r#"<img src="{}"><p>Текст</p>"#, illus(&e, 1))).await;
+        Mock::given(path("/illus/1.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg(1)))
+            .expect(1)
+            .mount(&e.server)
+            .await;
+        e.downloader.enqueue(&title(site, MANGA), "Глава 1", job).unwrap();
+        wait_state(&e.db, site, MANGA, &item, DownloadState::Done).await;
+        assert_eq!(std::fs::read(dir.join("0001.jpg")).unwrap(), jpeg(1));
+        assert!(!dir.join("0002.png").exists());
+        e.server.verify().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn interrupted_write_of_part_keeps_previous_document() {
+        let e = env("ranobe-cut-part").await;
+        let site = Site::RanobeLib;
+        let job = ranobe_job();
+        let item = job.item_key();
+        let dir = e.library.job_path(site, MANGA, &job);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Прежний документ целый, а запись нового оборвалась во временном файле:
+        // так выглядит каталог, если процесс убили посреди `write_file`.
+        let html = format!(
+            r#"<img src="{}"><img src="{}"><p>Текст</p>"#,
+            illus(&e, 1),
+            illus(&e, 2)
+        );
+        let previous = json!({"id":12,"content":html});
+        let marker_part = part_path(&dir.join(CHAPTER_MARKER));
+        std::fs::write(&marker_part, serde_json::to_vec(&previous).unwrap()).unwrap();
+        std::fs::write(part_path(&marker_part), br#"{"id":12,"cont"#).unwrap();
+        std::fs::write(dir.join("0001.jpg"), jpeg(1)).unwrap();
+        let data = mount_ranobe(&e.server, html).await;
+        // Первая картинка уже скачана и не запрашивается снова.
+        Mock::given(path("/illus/1.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg(1)))
+            .expect(0)
+            .mount(&e.server)
+            .await;
+        Mock::given(path("/illus/2.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg(2)))
+            .expect(1)
+            .mount(&e.server)
+            .await;
+        e.downloader.enqueue(&title(site, MANGA), "Глава 1", job).unwrap();
+        wait_state(&e.db, site, MANGA, &item, DownloadState::Done).await;
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(dir.join(CHAPTER_MARKER)).unwrap()).unwrap(),
+            data
+        );
+        assert_eq!(std::fs::read(dir.join("0002.jpg")).unwrap(), jpeg(2));
         e.server.verify().await;
     }
 

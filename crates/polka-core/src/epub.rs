@@ -31,7 +31,7 @@ struct ChapterFile {
 }
 
 /// Собирает все скачанные главы в порядке чтения, включая отдельные переводы.
-pub fn export_downloaded(db: &Db, library: &Library, slug: &str, out: &Path) -> Result<()> {
+pub fn export_downloaded(db: &Db, library: &Library, slug: &str, out: &Path) -> Result<ExportReport> {
     let site = Site::RanobeLib;
     let title = db.title(site, slug)?.context("ранобэ нет в библиотеке")?;
     let mut chapters = Vec::new();
@@ -86,43 +86,71 @@ pub fn export_downloaded(db: &Db, library: &Library, slug: &str, out: &Path) -> 
     let result = (|| {
         let mut book = Book::new(file)?;
         let cover = library.cover_path(site, slug);
-        if cover.try_exists()? {
-            let img = book.add_image(&cover, "cover", true)?;
+        if cover.try_exists()?
+            && let Some(img) = book.add_image(&cover, "cover", true)?
+        {
             book.document("cover-page", "Обложка", &format!("<p>{img}</p>"))?;
         }
         let base = site.title_url(slug);
+        let mut skipped_images = 0;
         for (i, chapter) in chapters.iter().enumerate() {
             let local =
                 local_chapter(&chapter.dir).with_context(|| format!("не прочитать главу {}", chapter.dir.display()))?;
             let id = format!("chapter-{}", i + 1);
-            let mut title = local.title();
+            let mut title = local.chapter.title();
             if copies[&chapter.chapter_id] > 1 {
                 title.push_str(&match chapter.branch {
                     Some(b) => format!(" (ветка {b})"),
                     None => " (основной перевод)".into(),
                 });
             }
+            // Картинка, которой нет на диске или которая не читается, в книгу не
+            // попадает. Рендер пропускает картинки без файла в книге.
             let mut images = HashMap::new();
-            for (j, path) in local.image_urls().into_iter().enumerate() {
-                let img = book.add_image(Path::new(&path), &format!("{id}-img-{}", j + 1), false)?;
-                images.insert(path, img);
+            for (j, path) in local.chapter.image_urls().into_iter().enumerate() {
+                if local.missing.contains(&path) {
+                    skipped_images += 1;
+                    continue;
+                }
+                match book.add_image(Path::new(&path), &format!("{id}-img-{}", j + 1), false)? {
+                    Some(img) => {
+                        images.insert(path, img);
+                    }
+                    None => skipped_images += 1,
+                }
             }
             let mut body = format!("<h1>{}</h1>", xml_escape(&title));
             Renderer {
                 images: &images,
                 base: &base,
             }
-            .blocks(&local.doc.blocks, &mut body);
+            .blocks(&local.chapter.doc.blocks, &mut body);
             book.document(&id, &title, &body)?;
         }
-        book.finish(&title.name, &base)?;
+        let file = book.finish(&title.name, &base)?;
+        // Данные на диск до переименования: иначе после сбоя питания на месте прежней
+        // книги мог бы оказаться пустой файл.
+        file.sync_all()?;
+        drop(file);
         fs::rename(&tmp, out)?;
-        Ok(())
+        Ok(ExportReport {
+            chapters: chapters.len(),
+            skipped_images,
+        })
     })();
     if result.is_err() {
         let _ = fs::remove_file(tmp);
     }
     result
+}
+
+/// Что вошло в книгу.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExportReport {
+    pub chapters: usize,
+    /// Иллюстрации, которых нет на диске или которые не читаются как картинка. Их
+    /// в книге нет, оболочка может об этом предупредить.
+    pub skipped_images: usize,
 }
 
 struct Book {
@@ -171,10 +199,16 @@ impl Book {
         Ok(())
     }
 
-    fn add_image(&mut self, path: &Path, id: &str, cover: bool) -> Result<String> {
-        let mut reader = BufReader::new(File::open(path).with_context(|| format!("нет картинки {}", path.display()))?);
-        let ext = image_format(reader.fill_buf()?)
-            .with_context(|| format!("неизвестный формат картинки {}", path.display()))?;
+    /// Кладёт картинку в книгу и возвращает разметку для неё. `None`, если файл не
+    /// открылся или это не картинка: книга собирается и без неё.
+    fn add_image(&mut self, path: &Path, id: &str, cover: bool) -> Result<Option<String>> {
+        let Ok(file) = File::open(path) else {
+            return Ok(None);
+        };
+        let mut reader = BufReader::new(file);
+        let Some(ext) = reader.fill_buf().ok().and_then(image_format) else {
+            return Ok(None);
+        };
         let mime = if ext == "jpg" { "jpeg" } else { ext };
         let href = format!("images/{id}.{ext}");
         self.zip.start_file(
@@ -192,14 +226,16 @@ impl Book {
             "Иллюстрация"
         };
         // AVIF не входит в основные форматы EPUB. Читалка без AVIF покажет подпись.
-        Ok(if ext == "avif" {
+        Ok(Some(if ext == "avif" {
             format!(r#"<object data="{href}" type="image/avif">{label}</object>"#)
         } else {
             format!(r#"<img src="{href}" alt="{label}"/>"#)
-        })
+        }))
     }
 
-    fn finish(mut self, title: &str, identifier: &str) -> Result<()> {
+    /// Дописывает оглавление и описание книги. Возвращает файл, чтобы его можно было
+    /// сбросить на диск перед переименованием.
+    fn finish(mut self, title: &str, identifier: &str) -> Result<File> {
         let nav = format!(r#"<nav epub:type="toc"><h1>Оглавление</h1><ol>{}</ol></nav>"#, self.toc);
         self.text("nav.xhtml", &xhtml("Оглавление", &nav))?;
         let modified = zip::DateTime::default_for_write().to_string().replace(' ', "T");
@@ -217,8 +253,7 @@ impl Book {
             self.spine
         );
         self.text("content.opf", &package)?;
-        self.zip.finish()?;
-        Ok(())
+        Ok(self.zip.finish()?)
     }
 }
 
@@ -415,7 +450,7 @@ mod tests {
             path
         }
 
-        fn export(&self) -> Result<()> {
+        fn export(&self) -> Result<ExportReport> {
             export_downloaded(&self.db, &self.files, SLUG, &self.out)
         }
     }
@@ -486,29 +521,88 @@ mod tests {
         assert_eq!(entry(&mut zip, "images/chapter-1-img-1.gif").as_bytes(), b"GIF89a");
     }
 
+    fn no_temp_files(root: &Path) -> bool {
+        !fs::read_dir(root)
+            .unwrap()
+            .any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".part"))
+    }
+
     #[test]
-    fn missing_illustration_keeps_previous_book() {
+    fn missing_and_unreadable_illustrations_are_skipped() {
         let test = LibraryBook::new("incomplete");
         let dir = test.add(
             7,
             None,
             DownloadState::Done,
             json!({
-                "id":7, "volume":"1", "number":"2", "content":"<p>Здесь была картинка</p><img src='/gone.jpg'/>"
+                "id":7, "volume":"1", "number":"2",
+                "content":"<p>Здесь была картинка</p><img src='/gone.jpg'/><p>А здесь битая</p><img src='/broken.jpg'/>"
             }),
         );
+        // Первой картинки нет вовсе, вторая не картинка.
         fs::write(dir.join("0001.jpg.part"), "часть".as_bytes()).unwrap();
+        fs::write(dir.join("0002.jpg"), "<html>".as_bytes()).unwrap();
+        fs::write(&test.out, b"old").unwrap();
+        let report = test.export().unwrap();
+        assert_eq!(
+            report,
+            ExportReport {
+                chapters: 1,
+                skipped_images: 2
+            }
+        );
+        let mut zip = zip::ZipArchive::new(File::open(&test.out).unwrap()).unwrap();
+        let chapter = entry(&mut zip, "chapter-1.xhtml");
+        assert!(chapter.contains("А здесь битая") && !chapter.contains("<img"));
+        assert!(!zip.file_names().map(Result::unwrap).any(|n| n.starts_with("images/")));
+        assert!(no_temp_files(test.files.root()));
+    }
+
+    #[test]
+    fn damaged_chapter_keeps_previous_book() {
+        let test = LibraryBook::new("damaged");
+        let dir = test.add(
+            7,
+            None,
+            DownloadState::Done,
+            json!({"id":7, "volume":"1", "number":"2"}),
+        );
+        fs::write(dir.join(CHAPTER_MARKER), b"{").unwrap();
         fs::write(&test.out, b"old").unwrap();
         let err = test.export().unwrap_err();
-        assert!(format!("{err:#}").contains("нет картинки 1"));
+        assert!(format!("{err:#}").contains("не прочитать главу"));
         assert_eq!(fs::read(&test.out).unwrap(), b"old");
-        assert!(
-            !fs::read_dir(test.files.root()).unwrap().any(|e| e
-                .unwrap()
-                .file_name()
-                .to_string_lossy()
-                .ends_with(".part"))
+        assert!(no_temp_files(test.files.root()));
+    }
+
+    #[test]
+    fn illustrations_follow_saved_map_not_position() {
+        let test = LibraryBook::new("map");
+        let dir = test.add(
+            8,
+            None,
+            DownloadState::Done,
+            json!({"id":8, "volume":"1", "number":"3",
+                   "content":"<p>Первая</p><img src='/a.png'/><p>Вторая</p><img src='/b.png'/>"}),
         );
+        // Картинка /a не скачалась, а файл 0001 принадлежит /b. По порядку он
+        // достался бы /a.
+        let images = crate::library::ChapterImages {
+            files: [("https://ranobelib.me/b.png".to_string(), "0001.gif".to_string())].into(),
+            missing: [("https://ranobelib.me/a.png".to_string(), "404".to_string())].into(),
+            ..Default::default()
+        };
+        fs::write(
+            dir.join(crate::library::IMAGES_FILE),
+            serde_json::to_vec(&images).unwrap(),
+        )
+        .unwrap();
+        fs::write(dir.join("0001.gif"), b"GIF89a").unwrap();
+        assert_eq!(test.export().unwrap().skipped_images, 1);
+        let mut zip = zip::ZipArchive::new(File::open(&test.out).unwrap()).unwrap();
+        let chapter = entry(&mut zip, "chapter-1.xhtml");
+        assert_eq!(chapter.matches("<img").count(), 1);
+        assert!(chapter.find("Вторая").unwrap() < chapter.find("<img").unwrap());
     }
 
     #[test]
