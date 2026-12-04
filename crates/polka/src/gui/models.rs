@@ -112,7 +112,7 @@ pub fn title_card(t: &TitleShort) -> TitleCardData {
         .rating
         .as_ref()
         .filter(|r| r.average > 0.0)
-        .map(|r| format!("{:.1}/10", r.average))
+        .map(|r| format!("★ {:.1}", r.average).replace('.', ","))
         .unwrap_or_default();
     let badge = t
         .age_restriction
@@ -122,7 +122,12 @@ pub fn title_card(t: &TitleShort) -> TitleCardData {
         .unwrap_or_default();
     TitleCardData {
         name: t.display_name().into(),
-        meta: format!("{kind} {rating}").trim().into(),
+        meta: [kind, rating.as_str()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
+            .into(),
         badge: badge.into(),
         cover: Image::default(),
         has_cover: false,

@@ -61,22 +61,23 @@ export global Theme {
     out property <bool> tone: look == Look.screentone;
 
     // --- Краски «Скринтона» ---
-    out property <color> paper: dark ? #161513 : #F1ECE1;
-    out property <color> paper-light: dark ? #1E1C19 : #FBF8F1;
+    out property <color> paper: dark ? #1C1A17 : #F1ECE1;
+    out property <color> paper-light: dark ? #23211D : #FBF8F1;
     out property <color> ink: dark ? #EDE6D8 : #111111;
     out property <color> ink-soft: dark ? #A9A195 : #6B655A;
     out property <color> red: dark ? #FF4A3D : #E0261B;
     out property <color> yellow: #FFD23F;
 
     // --- Цвета. Имена прежние, экраны их уже используют ---
-    out property <color> bg: tone ? paper : scheme.surface;
+    // В «Экспрессиве» фон окна темнее листа с содержимым, чтобы лист читался слоем.
+    out property <color> bg: tone ? paper : dark ? scheme.surface.darker(40%) : scheme.surface-container;
     out property <color> surface: tone ? paper-light : scheme.surface-container-low;
     out property <color> surface-2: tone ? (dark ? #2A2723 : #E6DFD0) : scheme.surface-container;
     out property <color> surface-3: tone ? (dark ? #36322C : #D9D0BE) : scheme.surface-container-high;
     out property <color> border: tone ? ink : scheme.outline-variant;
     out property <color> text: tone ? ink : scheme.on-surface;
     out property <color> text-dim: tone ? (dark ? #CFC7B8 : #3A3630) : scheme.on-surface-variant;
-    out property <color> text-faint: tone ? ink-soft : scheme.outline;
+    out property <color> text-faint: tone ? (dark ? #A8A294 : ink-soft) : scheme.outline;
     out property <color> accent: tone ? red : scheme.primary;
     out property <color> accent-hover: tone ? red.darker(15%) : scheme.primary.brighter(8%);
     out property <color> on-accent: tone ? #FFFFFF : scheme.on-primary;
@@ -123,6 +124,23 @@ export global Theme {
     out property <color> shadow-accent: red;
     // Растр поверх панелей и обложек.
     out property <bool> halftone: tone;
+    // Слои. В «Экспрессиве» мягкая тень с оттенком схемы, в «Скринтоне»
+    // тень из растровых точек, сдвинутая вправо вниз, как в печатной манге.
+    out property <color> elevation: dark ? #000000B0 : scheme.primary.darker(60%).transparentize(70%);
+    // Растровая тень: тушь на бумаге, в ночной печати светлые точки.
+    out property <color> halftone-shadow: dark ? #F1ECE1 : #111111;
+    out property <float> halftone-shadow-density: dark ? 0.55 : 1.0;
+    // Панель разделов «Скринтона» всегда тёмная: в ночной печати она темнее
+    // листа, иначе станет самым ярким пятном экрана.
+    out property <color> rail-bg: tone ? (dark ? #0A0A09 : #111111) : bg;
+    out property <color> rail-fg: tone ? #F1ECE1 : scheme.on-surface-variant;
+    out property <color> rail-selected-bg: tone ? #F1ECE1 : selected-bg;
+    out property <color> rail-selected-fg: tone ? #111111 : selected-fg;
+    // Подложка под содержимым справа от панели разделов.
+    out property <color> sheet: tone ? paper : dark ? scheme.surface-container-low : scheme.surface;
+    // Контейнер раздела на листе: в тёмном «Экспрессиве» на полступени светлее
+    // обычного, иначе он сливается с листом; в «Скринтоне» это панель манги.
+    out property <color> panel: tone ? paper-light : dark ? scheme.surface-container.mix(scheme.surface-container-high, 0.2) : scheme.surface-container-low;
 
     // --- Шрифты ---
     // Заголовки, крупные цифры, кнопки.
@@ -156,7 +174,7 @@ export global Theme {
     // Размер карточки тайтла в сетках.
     out property <length> card-width: 156px;
     out property <length> card-cover-height: 222px;
-    out property <length> card-height: card-cover-height + 62px;
+    out property <length> card-height: card-cover-height + (tone ? 74px : 66px);
 
     // Подпись в нужном регистре: экраны пишут обычным, капс включает оформление.
     public pure function label(s: string) -> string {

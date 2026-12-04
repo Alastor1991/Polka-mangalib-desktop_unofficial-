@@ -9,7 +9,7 @@ import "fonts/Unbounded.ttf";
 import { Nav, Screen } from "nav.slint";
 import { Palette, ScrollView } from "std-widgets.slint";
 import { Theme, Look, Scheme } from "theme.slint";
-import { Toast, Icon, RowData } from "widgets.slint";
+import { Toast, Icon, RowData, Halftone } from "widgets.slint";
 import { DocPanel, DocState } from "doc.slint";
 import { HomeScreen, HomeState, HomeTab, HomeBlock } from "screens/home.slint";
 import { SearchScreen, SearchState, SearchTab } from "screens/search.slint";
@@ -49,14 +49,13 @@ component NavItem inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: 0px;
         border-radius: Theme.tone ? 0px : 16px;
-        background: root.selected ? (Theme.tone ? Theme.paper : Theme.selected-bg)
-            : touch.has-hover ? (Theme.tone ? Theme.ink-soft : Theme.surface-3) : transparent;
+        background: root.selected ? Theme.rail-selected-bg
+            : touch.has-hover ? (Theme.tone ? #3A3630 : Theme.surface-3) : transparent;
         Icon {
             width: Theme.tone ? 24px : 22px;
             height: self.width;
             source: root.icon;
-            tint: root.selected ? (Theme.tone ? Theme.ink : Theme.selected-fg)
-                : Theme.tone ? Theme.paper : Theme.scheme.on-surface-variant;
+            tint: root.selected ? Theme.rail-selected-fg : Theme.rail-fg;
         }
         if root.badge != "": Rectangle {
             x: parent.width - self.width + 3px; y: -3px;
@@ -73,8 +72,8 @@ component NavItem inherits Rectangle {
     Text {
         y: indicator.height + 4px; height: parent.height - self.y;
         text: Theme.label(root.label);
-        color: Theme.tone ? Theme.paper : Theme.text;
-        font-family: Theme.font-mono; font-size: Theme.tone ? 10px : 12px;
+        color: Theme.tone ? Theme.rail-fg : Theme.text;
+        font-family: Theme.font-mono; font-size: Theme.tone ? 11px : 12px;
         font-weight: Theme.tone ? 400 : 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -105,7 +104,8 @@ export component AppWindow inherits Window {
     HorizontalLayout {
         if !fullscreen-reader: Rectangle {
             width: Theme.nav-width;
-            background: Theme.tone ? Theme.ink : Theme.scheme.surface;
+            background: Theme.rail-bg;
+            // В ночной печати панель отделена от листа линией белой туши.
             // Главная, Каталог, Поиск, Библиотека, Загрузки, Уведомления, Сообщения, Форум, Подборки, Карточки.
             // Внизу идут Профиль, Справка, Настройки и имя вошедшего.
             ScrollView {
@@ -133,7 +133,7 @@ export component AppWindow inherits Window {
                             alignment: start;
                             for letter in ["П", "О", "Л", "К", "А"]: Text {
                                 height: 24px; text: letter;
-                                color: Theme.paper; font-family: Theme.font-display;
+                                color: Theme.rail-fg; font-family: Theme.font-display;
                                 font-size: 26px; font-weight: 900;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
@@ -195,13 +195,13 @@ export component AppWindow inherits Window {
                         Rectangle {
                             width: 40px; height: 40px;
                             border-radius: Theme.tone ? 0px : 20px;
-                            background: Theme.tone ? Theme.paper : Theme.scheme.secondary-container;
+                            background: Theme.tone ? Theme.rail-selected-bg : Theme.scheme.primary-container;
                             accessible-role: text;
                             accessible-label: Nav.user;
                             Text {
                                 text: Nav.user-initial; font-family: Theme.font-display;
                                 font-size: 16px; font-weight: 700;
-                                color: Theme.tone ? Theme.ink : Theme.scheme.on-secondary-container;
+                                color: Theme.tone ? Theme.rail-selected-fg : Theme.scheme.on-primary-container;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                         }
@@ -211,6 +211,15 @@ export component AppWindow inherits Window {
         }
         Rectangle {
             horizontal-stretch: 1;
+            // Слой содержимого над окном. В «Экспрессиве» это лист светлее фона
+            // со скруглённым углом и мягкой тенью, в «Скринтоне» бумага, на
+            // которую панель разделов отбрасывает растровую тень.
+            if !fullscreen-reader && !Theme.tone: Rectangle {
+                background: Theme.sheet;
+                border-top-left-radius: 32px;
+                drop-shadow-blur: Theme.dark ? 24px : 0px;
+                drop-shadow-color: Theme.dark ? Theme.elevation : transparent;
+            }
             if Nav.screen == Screen.home: HomeScreen {}
             if Nav.screen == Screen.catalog: CatalogScreen {}
             if Nav.screen == Screen.search: SearchScreen {}

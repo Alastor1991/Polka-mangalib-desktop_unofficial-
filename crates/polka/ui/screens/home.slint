@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Btn, Chip, TextTab, SectionTitle, TabBar, TabItem, Card, Halftone, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
+import { Btn, Chip, TextTab, StripArrow, SectionTitle, TabBar, TabItem, Card, Halftone, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export enum HomeTab { overview, latest, own, top, news }
@@ -33,42 +33,113 @@ export global HomeState {
     callback more();
 }
 
+// Шапка блока и лента обложек. Стрелки листания стоят в шапке справа, а не
+// поверх обложек. Лента не прячется в `if`, иначе шапка не достанет до неё по id.
+component BlockHead inherits VerticalLayout {
+    in property <length> inset;
+    in property <string> heading;
+    in property <string> group;
+    in property <[TitleCardData]> cards;
+    callback open(int);
+    spacing: Theme.gap - 4px;
+    if root.heading != "": HorizontalLayout {
+        padding-left: root.inset + 4px;
+        padding-right: root.inset;
+        spacing: Theme.gap;
+        Heading { text: root.heading; }
+        Rectangle { horizontal-stretch: 1; }
+        if root.cards.length > 0 && (strip.can-prev || strip.can-next): HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            // Недоступная стрелка не рисуется: выключенная кнопка выглядела сломанной.
+            if strip.can-prev: StripArrow {
+                glyph: "‹"; accessible-label: "Листать влево";
+                clicked => { strip.prev(); }
+            }
+            if strip.can-next: StripArrow {
+                glyph: "›"; accessible-label: "Листать вправо";
+                clicked => { strip.next(); }
+            }
+        }
+    }
+    if root.group != "": HorizontalLayout {
+        padding-left: root.inset + 4px;
+        Dim { text: root.group; }
+    }
+    strip := CardStrip {
+        visible: root.cards.length > 0;
+        height: root.cards.length > 0 ? Theme.card-height + 2 * self.bleed : 0px;
+        items: root.cards;
+        overlay-arrows: false;
+        open(i) => { root.open(i); }
+    }
+}
+
 component Overview inherits ScrollView {
     horizontal-scrollbar-policy: always-off;
     content-width: self.visible-width;
     content-height: body.preferred-height;
+    // Запас карусели под тени: заголовки и списки сдвинуты на него же, чтобы
+    // всё стояло на одной вертикали с первой обложкой.
+    property <length> inset: 16px;
     body := VerticalLayout {
         width: root.visible-width;
-        padding: Theme.pad;
+        padding-left: Theme.pad;
+        padding-right: Theme.pad + 6px;
         padding-top: 24px;
+        padding-bottom: Theme.pad;
         alignment: start;
-        spacing: 36px;
-        for block[b] in HomeState.blocks: VerticalLayout {
-            spacing: Theme.gap;
-            if block.heading != "": HorizontalLayout {
-                spacing: Theme.gap;
-                Heading { text: block.heading; }
-                Rectangle { horizontal-stretch: 1; }
-            }
-            if block.group != "": Dim { text: block.group; }
-            if block.cards.length > 0: CardStrip {
-                items: block.cards;
+        spacing: 28px;
+        // Каждый блок лежит в своей панели. В «Экспрессиве» это тональный
+        // контейнер с асимметричным скруглением, в «Скринтоне» панель манги:
+        // рамка тушью и жёсткая тень. Окно, лист, панель и обложки дают слои.
+        for block[b] in HomeState.blocks: Rectangle {
+          background: Theme.panel;
+          border-top-left-radius: Theme.tone ? 0px : 32px;
+          border-top-right-radius: Theme.tone ? 0px : 32px;
+          border-bottom-right-radius: Theme.tone ? 0px : 32px;
+          border-bottom-left-radius: Theme.tone ? 0px : 64px;
+          border-width: Theme.tone ? Theme.stroke : 0px;
+          border-color: Theme.ink;
+          // В ночной печати у панели только рамка: светлая сплошная тень
+          // читалась как вторая обводка.
+          drop-shadow-offset-x: Theme.tone && !Theme.dark ? 6px : 0px;
+          drop-shadow-offset-y: Theme.tone ? (Theme.dark ? 0px : 6px) : Theme.dark ? 0px : 2px;
+          drop-shadow-blur: Theme.tone ? 0px : Theme.dark ? 0px : 8px;
+          drop-shadow-color: Theme.tone ? (Theme.dark ? transparent : Theme.ink) : Theme.elevation.transparentize(60%);
+          VerticalLayout {
+            padding-top: 20px;
+            padding-bottom: 12px;
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: Theme.gap - 4px;
+            BlockHead {
+                inset: root.inset;
+                heading: block.heading;
+                group: block.group;
+                cards: block.cards;
                 open(i) => { HomeState.open-block(b, i); }
             }
-            if block.rows.length > 0: Card {
-                VerticalLayout {
-                    padding: Theme.tone ? Theme.stroke : 12px;
-                    spacing: Theme.tone ? 0px : 6px;
-                    for item[i] in block.rows: RowItem {
-                        data: item;
-                        clicked => { HomeState.open-block(b, i); }
+            if block.rows.length > 0: HorizontalLayout {
+                padding-left: root.inset;
+                padding-right: root.inset;
+                Card {
+                    VerticalLayout {
+                        padding: Theme.tone ? Theme.stroke : 12px;
+                        spacing: Theme.tone ? 0px : 6px;
+                        for item[i] in block.rows: RowItem {
+                            data: item;
+                            clicked => { HomeState.open-block(b, i); }
+                        }
                     }
                 }
             }
             if block.all-updates: HorizontalLayout {
+                padding-left: root.inset;
                 alignment: start;
                 Btn { text: "Все обновления"; clicked => { HomeState.tab-chosen(HomeTab.latest); } }
             }
+          }
         }
         if HomeState.blocks.length == 0: ListFooter {
             state: HomeState.state;
@@ -83,12 +154,22 @@ component Tab inherits TabItem {
     clicked => { HomeState.tab-chosen(value); }
 }
 
+// Выбор сайта. В «Экспрессиве» тональный сегмент на той же подложке, что и
+// вкладки, в «Скринтоне» подчёркнутый текст, как колонтитул.
 component SitePicker inherits HorizontalLayout {
-    spacing: 14px;
     alignment: start;
-    for name[i] in HomeState.sites: TextTab {
-        text: name; selected: i == HomeState.site;
-        clicked => { HomeState.site-chosen(i); }
+    if !Theme.tone: TabBar {
+        for name[i] in HomeState.sites: TabItem {
+            text: name; quiet: true; selected: i == HomeState.site;
+            clicked => { HomeState.site-chosen(i); }
+        }
+    }
+    if Theme.tone: HorizontalLayout {
+        spacing: 14px;
+        for name[i] in HomeState.sites: TextTab {
+            text: name; selected: i == HomeState.site;
+            clicked => { HomeState.site-chosen(i); }
+        }
     }
 }
 
