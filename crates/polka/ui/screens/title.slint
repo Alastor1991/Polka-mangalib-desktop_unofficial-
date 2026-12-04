@@ -2,6 +2,7 @@
 import { ComboBox, ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Btn, BtnKind, Chip, Cover, IconBtn, Heading, Dim, Divider, StatusPane } from "../widgets.slint";
+import { ExtrasState, ExtrasPane, ReviewForm, CoverViewer } from "title_extras.slint";
 
 export struct ItemRow {
     title: string,
@@ -225,7 +226,17 @@ export component TitleScreen inherits Rectangle {
             padding: Theme.pad;
             padding-bottom: 0;
             spacing: 10px;
-            HorizontalLayout {
+            if ExtrasState.tabs.length > 1: HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for label[i] in ExtrasState.tabs: Chip {
+                    text: label;
+                    selected: i == ExtrasState.tab;
+                    clicked => { ExtrasState.tab-chosen(i); }
+                }
+            }
+            if ExtrasState.tab > 0: ExtrasPane { vertical-stretch: 1; }
+            if ExtrasState.tab == 0: HorizontalLayout {
                 spacing: 10px;
                 Heading { text: TitleState.count-label; vertical-alignment: center; }
                 Btn {
@@ -246,7 +257,7 @@ export component TitleScreen inherits Rectangle {
                     min-width: 220px;
                 }
             }
-            ListView {
+            if ExtrasState.tab == 0: ListView {
                 vertical-stretch: 1;
                 for row[i] in TitleState.rows: ItemLine {
                     item: row;
@@ -260,4 +271,6 @@ export component TitleScreen inherits Rectangle {
             }
         }
     }
+    if TitleState.loaded && ExtrasState.form-open: ReviewForm {}
+    if TitleState.loaded && ExtrasState.viewer-open: CoverViewer {}
 }

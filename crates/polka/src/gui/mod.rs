@@ -14,6 +14,7 @@
 mod catalog;
 mod comments;
 mod downloads;
+mod extras;
 mod images;
 mod library;
 mod models;
@@ -140,6 +141,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
     wire_nav(&ui);
     catalog::wire(&ui);
     title::wire(&ui);
+    extras::wire(&ui);
     reader::wire(&ui);
     ranobe::wire(&ui);
     comments::wire(&ui);
@@ -212,6 +214,15 @@ impl App {
         self.ui.global::<Nav>().set_section(self.section);
         title::open(self, site, slug);
         self.show(Screen::Title);
+    }
+
+    /// Страница человека, команды, персонажа, издателя или франшизы. Пока своего
+    /// экрана нет, она открывается на сайте.
+    pub fn open_entity(&mut self, site: Site, kind: libsocial::search::EntityKind, slug_url: String) {
+        let url = format!("{}/ru/{}/{}", site.origin(), kind.path(), slug_url);
+        if let Err(e) = open::that_detached(&url) {
+            self.toast(format!("Не открылась страница: {e}"));
+        }
     }
 
     /// Возврат со страницы тайтла в раздел, из которого её открыли.
@@ -348,6 +359,7 @@ impl App {
         catalog::image_ready(self, key, &image);
         library::image_ready(self, key, &image);
         title::image_ready(self, key, &image);
+        extras::image_ready(self, key, &image);
         reader::image_ready(self, key);
         ranobe::image_ready(self, key, &image);
         comments::image_ready(self, key, &image);

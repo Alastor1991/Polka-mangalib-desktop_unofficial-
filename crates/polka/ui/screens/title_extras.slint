@@ -1,0 +1,657 @@
+// Разделы страницы тайтла, кроме глав: о тайтле (оценка, подписки, статистика,
+// авторы), связанные, похожие, персонажи, отзывы, обложки.
+import { ComboBox, LineEdit, TextEdit, CheckBox, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Btn, BtnKind, Chip, Cover, Dim, Heading, Divider, LinkText, ListState, ListFooter, CardGrid, TitleCardData } from "../widgets.slint";
+import { VoteBtn } from "../comments.slint";
+
+// Строка распределения: папка закладок или оценка.
+export struct StatLine {
+    label: string,
+    value: string,
+    // Доля от 0 до 1.
+    share: float,
+}
+
+// Подписка: на ветку перевода или озвучку.
+export struct ToggleLine {
+    label: string,
+    on: bool,
+}
+
+// Люди тайтла одной роли: авторы, художники, издатели.
+export struct PeopleGroup {
+    label: string,
+    names: [string],
+}
+
+export struct VoteInfo {
+    up: int,
+    down: int,
+    // 1 – за, -1 – против, 0 – не голосовал.
+    mine: int,
+}
+
+export struct ReviewRow {
+    author: string,
+    date: string,
+    heading: string,
+    // «Отзыв» или «Рецензия», оценка и мнение одной строкой.
+    meta: string,
+    // 1 – положительный, 0 – нейтральный, -1 – отрицательный.
+    evaluation: int,
+    text: string,
+    // Текст длинный: показано начало.
+    long: bool,
+    expanded: bool,
+    votes: VoteInfo,
+    comments: int,
+    own: bool,
+    draft: bool,
+}
+
+export global ExtrasState {
+    // Вкладки справа. Нулевая – главы или серии.
+    in property <[string]> tabs;
+    in property <int> tab;
+    callback tab-chosen(int);
+
+    // --- О тайтле ---
+    in property <bool> can-rate;
+    in property <int> my-rating;
+    in property <string> rating-text;
+    in property <bool> rating-busy;
+    in property <string> details;
+    in property <string> other-names;
+    in property <string> tags;
+    in property <[PeopleGroup]> people;
+    in property <bool> stats-loading;
+    in property <string> stats-error;
+    in property <string> bookmarks-total;
+    in property <[StatLine]> bookmark-stats;
+    in property <string> ratings-total;
+    in property <[StatLine]> rating-stats;
+    in property <bool> subs-visible;
+    in property <string> subs-error;
+    in property <[ToggleLine]> branch-subs;
+    in property <[ToggleLine]> voice-subs;
+    callback rate(int);
+    callback person(int, int);
+    callback branch-sub(int);
+    callback voice-sub(int);
+    callback retry-about();
+
+    // --- Связанные и похожие ---
+    in property <[TitleCardData]> related;
+    in property <ListState> related-state;
+    in property <[TitleCardData]> similar;
+    in property <[VoteInfo]> similar-votes;
+    in property <ListState> similar-state;
+    in property <bool> can-vote;
+    callback open-related(int);
+    callback open-similar(int);
+    callback vote-similar(int, bool);
+    callback retry-related();
+    callback retry-similar();
+
+    // --- Персонажи ---
+    in property <[string]> roles;
+    in property <int> role;
+    in property <[TitleCardData]> characters;
+    in property <ListState> characters-state;
+    callback role-chosen(int);
+    callback character(int);
+    callback characters-more();
+    callback characters-retry();
+
+    // --- Отзывы ---
+    in property <[string]> review-sorts;
+    in-out property <int> review-sort;
+    in property <[ReviewRow]> reviews;
+    in property <ListState> reviews-state;
+    callback review-sort-chosen(int);
+    callback reviews-more();
+    callback reviews-retry();
+    callback review-expand(int);
+    callback review-vote(int, bool);
+    callback review-comments(int);
+    callback review-delete(int);
+    callback write-review();
+
+    // Форма отзыва.
+    in property <bool> form-open;
+    in property <bool> form-sending;
+    in-out property <string> form-title;
+    in-out property <string> form-text;
+    in property <[string]> evaluations;
+    in-out property <int> form-evaluation;
+    in property <[string]> scores;
+    in-out property <int> form-score;
+    in-out property <bool> form-full;
+    callback form-send(bool);
+    callback form-cancel();
+
+    // --- Обложки ---
+    in property <[TitleCardData]> covers;
+    in property <ListState> covers-state;
+    callback cover(int);
+    callback retry-covers();
+    in property <bool> viewer-open;
+    in property <image> viewer-image;
+    in property <bool> viewer-loaded;
+    in property <string> viewer-caption;
+    callback viewer-close();
+    callback viewer-browser();
+}
+
+component SectionTitle inherits Text {
+    font-size: Theme.font-large;
+    font-weight: 600;
+    color: Theme.text;
+}
+
+component StatBar inherits HorizontalLayout {
+    in property <StatLine> item;
+    spacing: 10px;
+    height: 22px;
+    Text {
+        text: root.item.label;
+        width: 130px;
+        color: Theme.text;
+        font-size: Theme.font-small;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        Rectangle {
+            x: 0;
+            height: 8px;
+            width: parent.width;
+            border-radius: 4px;
+            background: Theme.surface-2;
+        }
+        Rectangle {
+            x: 0;
+            height: 8px;
+            width: parent.width * clamp(root.item.share, 0, 1);
+            border-radius: 4px;
+            background: Theme.accent;
+        }
+    }
+    Text {
+        text: root.item.value;
+        width: 90px;
+        color: Theme.text-dim;
+        font-size: Theme.font-small;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+component ToggleRow inherits HorizontalLayout {
+    in property <ToggleLine> item;
+    callback toggled();
+    spacing: 10px;
+    Text {
+        text: root.item.label;
+        color: Theme.text;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+    }
+    Chip {
+        text: root.item.on ? "✓ Подписаны" : "Подписаться";
+        selected: root.item.on;
+        clicked => { root.toggled(); }
+    }
+}
+
+component AboutPane inherits ScrollView {
+    VerticalLayout {
+        padding-right: 12px;
+        padding-bottom: 20px;
+        spacing: 12px;
+        alignment: start;
+        if ExtrasState.rating-text != "" || ExtrasState.can-rate: VerticalLayout {
+            spacing: 8px;
+            SectionTitle { text: "Оценка"; }
+            if ExtrasState.rating-text != "": Text { text: ExtrasState.rating-text; color: Theme.text; }
+            if ExtrasState.can-rate: HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                for n in 10: Btn {
+                    text: n + 1;
+                    compact: true;
+                    min-width: 32px;
+                    enabled: !ExtrasState.rating-busy;
+                    kind: n + 1 <= ExtrasState.my-rating ? BtnKind.primary : BtnKind.secondary;
+                    clicked => { ExtrasState.rate(n + 1); }
+                }
+                if ExtrasState.my-rating > 0: Btn {
+                    text: "Снять";
+                    compact: true;
+                    kind: BtnKind.ghost;
+                    enabled: !ExtrasState.rating-busy;
+                    clicked => { ExtrasState.rate(0); }
+                }
+            }
+            if !ExtrasState.can-rate: Dim { text: "Поставить оценку можно после входа."; }
+        }
+        if ExtrasState.subs-visible: VerticalLayout {
+            spacing: 6px;
+            Divider {}
+            SectionTitle { text: "Уведомления о новом"; }
+            for line[i] in ExtrasState.branch-subs: ToggleRow {
+                item: line;
+                toggled => { ExtrasState.branch-sub(i); }
+            }
+            for line[i] in ExtrasState.voice-subs: ToggleRow {
+                item: line;
+                toggled => { ExtrasState.voice-sub(i); }
+            }
+            if ExtrasState.subs-error != "": Text {
+                text: "Подписки не загрузились: " + ExtrasState.subs-error;
+                color: Theme.danger;
+                wrap: word-wrap;
+            }
+        }
+        if ExtrasState.details != "": VerticalLayout {
+            spacing: 6px;
+            Divider {}
+            Text { text: ExtrasState.details; color: Theme.text; wrap: word-wrap; }
+        }
+        for group[g] in ExtrasState.people: VerticalLayout {
+            spacing: 2px;
+            Dim { text: group.label; }
+            for name[n] in group.names: HorizontalLayout {
+                alignment: start;
+                LinkText {
+                    text: name;
+                    clicked => { ExtrasState.person(g, n); }
+                }
+            }
+        }
+        if ExtrasState.other-names != "": VerticalLayout {
+            spacing: 2px;
+            Dim { text: "Другие названия"; }
+            Text { text: ExtrasState.other-names; color: Theme.text; wrap: word-wrap; }
+        }
+        if ExtrasState.tags != "": VerticalLayout {
+            spacing: 2px;
+            Dim { text: "Теги"; }
+            Text { text: ExtrasState.tags; color: Theme.text; wrap: word-wrap; }
+        }
+        Divider {}
+        SectionTitle { text: "Статистика"; }
+        if ExtrasState.stats-loading: Dim { text: "Загружаю…"; }
+        if ExtrasState.stats-error != "": HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: "Не загрузилось: " + ExtrasState.stats-error;
+                color: Theme.danger;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            Btn { text: "Ещё раз"; clicked => { ExtrasState.retry-about(); } }
+        }
+        if ExtrasState.bookmarks-total != "": Dim { text: ExtrasState.bookmarks-total; }
+        for line in ExtrasState.bookmark-stats: StatBar { item: line; }
+        if ExtrasState.ratings-total != "": Dim { text: ExtrasState.ratings-total; }
+        for line in ExtrasState.rating-stats: StatBar { item: line; }
+    }
+}
+
+component SimilarLine inherits Rectangle {
+    in property <TitleCardData> card;
+    in property <VoteInfo> votes;
+    in property <bool> can-vote;
+    callback open();
+    callback vote(bool);
+    height: 84px;
+    border-radius: Theme.radius-small;
+    background: touch.has-hover ? Theme.surface-2 : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+    }
+    HorizontalLayout {
+        padding: 6px;
+        spacing: 12px;
+        Cover {
+            width: 50px;
+            source: root.card.cover;
+            loaded: root.card.has-cover;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.card.name;
+                color: Theme.text;
+                font-size: Theme.font-body;
+                overflow: elide;
+            }
+            Dim { text: root.card.meta; overflow: elide; wrap: no-wrap; }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 4px;
+            VerticalLayout {
+                alignment: center;
+                VoteBtn {
+                    text: "▲ " + root.votes.up;
+                    active: root.votes.mine == 1;
+                    enabled: root.can-vote;
+                    clicked => { root.vote(true); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                VoteBtn {
+                    text: "▼ " + root.votes.down;
+                    active: root.votes.mine == -1;
+                    active-color: Theme.danger;
+                    enabled: root.can-vote;
+                    clicked => { root.vote(false); }
+                }
+            }
+        }
+    }
+}
+
+component SimilarPane inherits Flickable {
+    content-height: list.preferred-height;
+    content-width: self.width;
+    list := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        padding-right: 8px;
+        spacing: 2px;
+        for card[i] in ExtrasState.similar: SimilarLine {
+            card: card;
+            votes: ExtrasState.similar-votes[i];
+            can-vote: ExtrasState.can-vote;
+            open => { ExtrasState.open-similar(i); }
+            vote(up) => { ExtrasState.vote-similar(i, up); }
+        }
+        ListFooter {
+            state: ExtrasState.similar-state;
+            retry => { ExtrasState.retry-similar(); }
+        }
+    }
+}
+
+component ReviewItem inherits Rectangle {
+    in property <ReviewRow> item;
+    in property <bool> can-vote;
+    callback expand();
+    callback vote(bool);
+    callback comments();
+    callback delete();
+    border-radius: Theme.radius;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                width: 6px;
+                border-radius: 3px;
+                background: root.item.evaluation > 0 ? Theme.ok : root.item.evaluation < 0 ? Theme.danger : Theme.text-faint;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: root.item.heading;
+                    color: Theme.text;
+                    font-size: Theme.font-large;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                Dim {
+                    text: root.item.author + " · " + root.item.date + " · " + root.item.meta + (root.item.draft ? " · черновик" : "");
+                }
+            }
+        }
+        Text {
+            text: root.item.text;
+            color: Theme.text;
+            wrap: word-wrap;
+            font-size: Theme.font-body;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            if root.item.long: VerticalLayout {
+                alignment: center;
+                LinkText {
+                    text: root.item.expanded ? "Свернуть" : "Читать полностью";
+                    font-size: Theme.font-small;
+                    clicked => { root.expand(); }
+                }
+            }
+            VoteBtn {
+                text: "▲ " + root.item.votes.up;
+                active: root.item.votes.mine == 1;
+                enabled: root.can-vote && !root.item.own;
+                clicked => { root.vote(true); }
+            }
+            VoteBtn {
+                text: "▼ " + root.item.votes.down;
+                active: root.item.votes.mine == -1;
+                active-color: Theme.danger;
+                enabled: root.can-vote && !root.item.own;
+                clicked => { root.vote(false); }
+            }
+            VoteBtn {
+                text: "Комментарии: " + root.item.comments;
+                clicked => { root.comments(); }
+            }
+            if root.item.own: VoteBtn {
+                text: "Удалить";
+                active-color: Theme.danger;
+                clicked => { root.delete(); }
+            }
+        }
+    }
+}
+
+component ReviewsPane inherits VerticalLayout {
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 10px;
+        ComboBox {
+            model: ExtrasState.review-sorts;
+            current-index <=> ExtrasState.review-sort;
+            selected => { ExtrasState.review-sort-chosen(self.current-index); }
+            min-width: 200px;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if ExtrasState.can-vote: Btn {
+            text: "Написать отзыв";
+            kind: BtnKind.primary;
+            clicked => { ExtrasState.write-review(); }
+        }
+    }
+    Flickable {
+        vertical-stretch: 1;
+        content-height: list.preferred-height;
+        content-width: self.width;
+        list := VerticalLayout {
+            width: parent.width;
+            alignment: start;
+            padding-right: 8px;
+            padding-bottom: 12px;
+            spacing: 10px;
+            for item[i] in ExtrasState.reviews: ReviewItem {
+                item: item;
+                can-vote: ExtrasState.can-vote;
+                expand => { ExtrasState.review-expand(i); }
+                vote(up) => { ExtrasState.review-vote(i, up); }
+                comments => { ExtrasState.review-comments(i); }
+                delete => { ExtrasState.review-delete(i); }
+            }
+            ListFooter {
+                state: ExtrasState.reviews-state;
+                more => { ExtrasState.reviews-more(); }
+                retry => { ExtrasState.reviews-retry(); }
+            }
+        }
+    }
+}
+
+component CharactersPane inherits VerticalLayout {
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for label[i] in ExtrasState.roles: Chip {
+            text: label;
+            selected: i == ExtrasState.role;
+            clicked => { ExtrasState.role-chosen(i); }
+        }
+    }
+    CardGrid {
+        vertical-stretch: 1;
+        items: ExtrasState.characters;
+        state: ExtrasState.characters-state;
+        open(i) => { ExtrasState.character(i); }
+        more => { ExtrasState.characters-more(); }
+        retry => { ExtrasState.characters-retry(); }
+    }
+}
+
+// Содержимое вкладки с номером `tab` (с единицы: нулевая – главы).
+export component ExtrasPane inherits Rectangle {
+    if ExtrasState.tab == 1: AboutPane {}
+    if ExtrasState.tab == 2: CardGrid {
+        items: ExtrasState.related;
+        state: ExtrasState.related-state;
+        open(i) => { ExtrasState.open-related(i); }
+        retry => { ExtrasState.retry-related(); }
+    }
+    if ExtrasState.tab == 3: SimilarPane {}
+    if ExtrasState.tab == 4: CharactersPane {}
+    if ExtrasState.tab == 5: ReviewsPane {}
+    if ExtrasState.tab == 6: CardGrid {
+        items: ExtrasState.covers;
+        state: ExtrasState.covers-state;
+        open(i) => { ExtrasState.cover(i); }
+        retry => { ExtrasState.retry-covers(); }
+    }
+}
+
+// Форма отзыва поверх страницы.
+export component ReviewForm inherits Rectangle {
+    background: Theme.overlay;
+    TouchArea {}
+    Rectangle {
+        width: min(640px, root.width - 40px);
+        height: min(620px, root.height - 40px);
+        border-radius: Theme.radius;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Heading { text: "Новый отзыв"; }
+            LineEdit {
+                placeholder-text: "Заголовок";
+                text <=> ExtrasState.form-title;
+            }
+            TextEdit {
+                vertical-stretch: 1;
+                wrap: word-wrap;
+                text <=> ExtrasState.form-text;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: "Мнение"; color: Theme.text; vertical-alignment: center; }
+                ComboBox {
+                    model: ExtrasState.evaluations;
+                    current-index <=> ExtrasState.form-evaluation;
+                    min-width: 180px;
+                }
+                Text { text: "Оценка"; color: Theme.text; vertical-alignment: center; }
+                ComboBox {
+                    model: ExtrasState.scores;
+                    current-index <=> ExtrasState.form-score;
+                    min-width: 80px;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            CheckBox {
+                text: "Рецензия: развёрнутый разбор, а не короткий отзыв";
+                checked <=> ExtrasState.form-full;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                if ExtrasState.form-sending: Dim { text: "Отправляю…"; vertical-alignment: center; }
+                Btn { text: "Отмена"; kind: BtnKind.ghost; clicked => { ExtrasState.form-cancel(); } }
+                Btn {
+                    text: "В черновики";
+                    enabled: !ExtrasState.form-sending;
+                    clicked => { ExtrasState.form-send(true); }
+                }
+                Btn {
+                    text: "Опубликовать";
+                    kind: BtnKind.primary;
+                    enabled: !ExtrasState.form-sending;
+                    clicked => { ExtrasState.form-send(false); }
+                }
+            }
+        }
+    }
+}
+
+// Обложка во весь экран. Щелчок или Esc закрывают.
+export component CoverViewer inherits Rectangle {
+    background: #000000e0;
+    TouchArea { clicked => { ExtrasState.viewer-close(); } }
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                ExtrasState.viewer-close();
+                return accept;
+            }
+            reject
+        }
+    }
+    if ExtrasState.viewer-loaded: Image {
+        x: 20px;
+        y: 20px;
+        width: root.width - 40px;
+        height: root.height - 90px;
+        source: ExtrasState.viewer-image;
+        image-fit: contain;
+    }
+    if !ExtrasState.viewer-loaded: Text {
+        text: "Загружаю…";
+        color: #ffffffb0;
+    }
+    HorizontalLayout {
+        y: root.height - 56px;
+        height: 40px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 12px;
+        Text {
+            text: ExtrasState.viewer-caption;
+            color: #ffffffd0;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Btn { text: "Открыть в браузере"; clicked => { ExtrasState.viewer-browser(); } }
+        Btn { text: "Закрыть"; clicked => { ExtrasState.viewer-close(); } }
+    }
+}

@@ -39,6 +39,11 @@ impl CardList {
         ModelRc::from(self.model.clone())
     }
 
+    /// Сколько карточек в сетке.
+    pub fn count(&self) -> usize {
+        self.keys.len()
+    }
+
     pub fn clear(&mut self) {
         self.model.set_vec(Vec::new());
         self.keys.clear();

@@ -18,12 +18,14 @@ use super::models::{self, clock, short_date};
 use super::{App, AppWindow, ItemRow, TitleState, app_do, human_error, spawn, spawn_blocking};
 
 pub struct TitleView {
-    site: Site,
-    slug: String,
-    page: Option<TitlePage>,
+    pub site: Site,
+    pub slug: String,
+    pub page: Option<TitlePage>,
     error: Option<String>,
     busy: Option<String>,
     cover_key: Option<String>,
+    /// Вкладки кроме глав. `None` без сети и до загрузки страницы.
+    pub extras: Option<super::extras::ExtrasView>,
 }
 
 /// Что делать с серией, когда подгрузятся её плееры.
@@ -171,7 +173,9 @@ pub fn open(app: &mut App, site: Site, slug: String) {
         error: None,
         busy: None,
         cover_key: None,
+        extras: None,
     });
+    super::extras::reset(app);
     let s = app.ui.global::<TitleState>();
     s.set_loaded(false);
     s.set_error("".into());
@@ -227,6 +231,7 @@ fn loaded(app: &mut App, site: Site, slug: String, result: Result<TitleData, Str
         view.error = None;
         view.page = Some(page);
     }
+    super::extras::attach(app);
     let has_local =
         app.title.as_ref().is_some_and(|v| v.cover_key.is_some()) && app.ui.global::<TitleState>().get_has_cover();
     if let Some(req) = cover.filter(|_| !has_local) {
@@ -289,6 +294,7 @@ pub fn on_account(app: &mut App) {
         load_bookmark(app);
     }
     push(app);
+    super::extras::on_account(app);
 }
 
 fn load_bookmark(app: &mut App) {
