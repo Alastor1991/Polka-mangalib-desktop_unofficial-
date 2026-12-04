@@ -1,0 +1,210 @@
+// Читалка манги: лента для вебтунов и постраничный режим.
+import { Theme } from "../theme.slint";
+import { Btn, BtnKind, IconBtn, StatusPane } from "../widgets.slint";
+
+// Страница главы. Высокая страница режется на куски (`tiles`): видеокарта не
+// примет картинку выше нескольких тысяч точек.
+export struct ReaderPage {
+    tiles: [image],
+    // Высота к ширине: место под страницу известно до загрузки.
+    aspect: float,
+    loaded: bool,
+    failed: string,
+}
+
+export global ReaderState {
+    in property <string> title;
+    in property <string> chapter;
+    in property <string> counter;
+    in property <[ReaderPage]> pages;
+    in property <bool> paged;
+    in property <int> current;
+    in property <bool> has-prev;
+    in property <bool> has-next;
+    in property <bool> loading;
+    in property <string> error;
+    // Rust просит перемотать к странице: номер и счётчик просьб.
+    in property <int> jump-page;
+    in property <int> jump-serial;
+    // Лайк главы и число лайков, если сервер их прислал.
+    in property <bool> can-like;
+    in property <bool> liked;
+    in property <string> likes;
+
+    callback close();
+    callback page-shown(int);
+    callback next-page();
+    callback prev-page();
+    callback next-chapter();
+    callback prev-chapter();
+    callback toggle-mode();
+    callback retry();
+    callback like();
+}
+
+component PageView inherits Rectangle {
+    in property <ReaderPage> page;
+    in property <int> index;
+    VerticalLayout {
+        for tile in root.page.tiles: Image {
+            source: tile;
+            width: root.width;
+            height: root.width * self.source.height / max(1, self.source.width);
+            image-fit: fill;
+        }
+    }
+    if !root.page.loaded: Text {
+        text: root.page.failed != "" ? "Страница " + (root.index + 1) + " не загрузилась: " + root.page.failed : "Страница " + (root.index + 1) + "…";
+        color: root.page.failed != "" ? Theme.danger : #8a8f97;
+        wrap: word-wrap;
+        width: parent.width - 40px;
+        horizontal-alignment: center;
+    }
+}
+
+export component ReaderScreen inherits Rectangle {
+    background: Theme.reader-bg;
+    property <length> column-width: min(900px, self.width);
+    forward-focus: keys;
+
+    init => { keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { ReaderState.close(); return accept; }
+            if (event.text == Key.RightArrow || event.text == Key.PageDown || (event.text == " " && !event.modifiers.shift)) {
+                if (ReaderState.paged) { ReaderState.next-page(); } else { flick.content-y = max(flick.height - flick.content-height, flick.content-y - flick.height * 0.85); }
+                return accept;
+            }
+            if (event.text == Key.LeftArrow || event.text == Key.PageUp || (event.text == " " && event.modifiers.shift)) {
+                if (ReaderState.paged) { ReaderState.prev-page(); } else { flick.content-y = min(0, flick.content-y + flick.height * 0.85); }
+                return accept;
+            }
+            if (event.text == Key.DownArrow) { flick.content-y = max(flick.height - flick.content-height, flick.content-y - 160px); return accept; }
+            if (event.text == Key.UpArrow) { flick.content-y = min(0, flick.content-y + 160px); return accept; }
+            if (event.text == "]" || event.text == "n" || event.text == "т") { ReaderState.next-chapter(); return accept; }
+            if (event.text == "[" || event.text == "p" || event.text == "з") { ReaderState.prev-chapter(); return accept; }
+            if (event.text == "m" || event.text == "ь") { ReaderState.toggle-mode(); return accept; }
+            reject
+        }
+    }
+
+    property <length> bar-h: 52px;
+
+    if ReaderState.error != "" || ReaderState.loading: StatusPane {
+        y: bar-h;
+        height: parent.height - bar-h;
+        loading: ReaderState.loading;
+        text: ReaderState.loading ? "Загружаю главу…" : ReaderState.error;
+        can-retry: !ReaderState.loading;
+        retry => { ReaderState.retry(); }
+    }
+
+    flick := Flickable {
+        y: bar-h;
+        height: parent.height - bar-h;
+        visible: ReaderState.error == "" && !ReaderState.loading && !ReaderState.paged;
+        content-height: ribbon.preferred-height;
+        ribbon := VerticalLayout {
+            x: (flick.width - root.column-width) / 2;
+            width: root.column-width;
+            for page[i] in ReaderState.pages: PageView {
+                page: page;
+                index: i;
+                height: root.column-width * page.aspect;
+                // Страница, которая сейчас наверху экрана: по ней ядро запоминает место.
+                property <bool> on-top: self.y <= -flick.content-y + flick.height / 3
+                    && self.y + self.height > -flick.content-y + flick.height / 3;
+                changed on-top => { if (self.on-top) { ReaderState.page-shown(i); } }
+                property <int> serial: ReaderState.jump-serial;
+                changed serial => { if (i == ReaderState.jump-page) { flick.content-y = -self.y; } }
+            }
+            Rectangle {
+                height: 140px;
+                Btn {
+                    text: ReaderState.has-next ? "Следующая глава ›" : "Это последняя глава";
+                    kind: BtnKind.primary;
+                    enabled: ReaderState.has-next;
+                    clicked => { ReaderState.next-chapter(); }
+                }
+            }
+        }
+    }
+
+    if ReaderState.error == "" && !ReaderState.loading && ReaderState.paged: Rectangle {
+        y: bar-h;
+        height: parent.height - bar-h;
+        for page[i] in ReaderState.pages: Rectangle {
+            visible: i == ReaderState.current;
+            // Страницу целиком вписываем в экран.
+            property <float> ratio: page.aspect;
+            property <length> w: min(parent.width - 120px, (parent.height - 16px) / max(0.1, ratio));
+            if i == ReaderState.current: PageView {
+                page: page;
+                index: i;
+                width: w;
+                height: w * page.aspect;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        TouchArea {
+            x: 0;
+            width: parent.width / 3;
+            mouse-cursor: pointer;
+            clicked => { ReaderState.prev-page(); }
+        }
+        TouchArea {
+            x: parent.width * 2 / 3;
+            width: parent.width / 3;
+            mouse-cursor: pointer;
+            clicked => { ReaderState.next-page(); }
+        }
+    }
+
+    Rectangle {
+        height: bar-h;
+        y: 0;
+        background: #16171a;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Btn { text: "← К тайтлу"; kind: BtnKind.ghost; clicked => { ReaderState.close(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: ReaderState.title; color: #9aa0a8; font-size: Theme.font-small; overflow: elide; }
+                Text { text: ReaderState.chapter; color: #ececec; font-size: Theme.font-large; overflow: elide; }
+            }
+            Text { text: ReaderState.counter; color: #c9ccd1; vertical-alignment: center; }
+            if ReaderState.can-like: VerticalLayout {
+                alignment: center;
+                Btn {
+                    text: (ReaderState.liked ? "♥ " : "♡ ") + ReaderState.likes;
+                    kind: BtnKind.ghost;
+                    clicked => { ReaderState.like(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn { text: "‹ Глава"; enabled: ReaderState.has-prev; clicked => { ReaderState.prev-chapter(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn { text: "Глава ›"; enabled: ReaderState.has-next; clicked => { ReaderState.next-chapter(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    text: ReaderState.paged ? "Страницы" : "Лента";
+                    kind: BtnKind.ghost;
+                    clicked => { ReaderState.toggle-mode(); keys.focus(); }
+                }
+            }
+        }
+    }
+}

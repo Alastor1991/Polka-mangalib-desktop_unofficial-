@@ -1,0 +1,40 @@
+// Цвета, размеры и шрифты Полки. Все экраны берут их отсюда, а не пишут свои.
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    // Тёмная тема по умолчанию: читалка и обложки на тёмном смотрятся спокойнее.
+    in-out property <bool> dark: true;
+
+    out property <color> bg: dark ? #121316 : #f6f4f0;
+    out property <color> surface: dark ? #1a1c21 : #ffffff;
+    out property <color> surface-2: dark ? #23262d : #efece6;
+    out property <color> surface-3: dark ? #2c3038 : #e4dfd6;
+    out property <color> border: dark ? #30343d : #ddd8cf;
+    out property <color> text: dark ? #e9e7e3 : #1d1b18;
+    out property <color> text-dim: dark ? #9ba1aa : #6b665e;
+    out property <color> text-faint: dark ? #6d737c : #9a948a;
+    out property <color> accent: dark ? #e2a75c : #b26d17;
+    out property <color> accent-hover: dark ? #ecb877 : #c27c22;
+    out property <color> on-accent: dark ? #1d1307 : #ffffff;
+    out property <color> accent-soft: dark ? #e2a75c26 : #b26d171f;
+    out property <color> danger: dark ? #ef6b62 : #c4362c;
+    out property <color> danger-soft: dark ? #ef6b6224 : #c4362c1a;
+    out property <color> ok: dark ? #6cc070 : #2e8a3a;
+    out property <color> reader-bg: #0b0b0c;
+    out property <color> overlay: #000000a0;
+
+    out property <length> radius: 8px;
+    out property <length> radius-small: 5px;
+    out property <length> gap: 12px;
+    out property <length> pad: 20px;
+
+    out property <length> font-small: 12px;
+    out property <length> font-body: 14px;
+    out property <length> font-large: 16px;
+    out property <length> font-h2: 19px;
+    out property <length> font-h1: 26px;
+
+    // Размер карточки тайтла в сетках.
+    out property <length> card-width: 156px;
+    out property <length> card-cover-height: 222px;
+}

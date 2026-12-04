@@ -1,0 +1,151 @@
+// Настройки: аккаунт, вид, сеть, загрузки.
+import { LineEdit, ComboBox, ScrollView, Switch } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Btn, BtnKind, Card, Heading, Dim, FormRow } from "../widgets.slint";
+
+export global SettingsState {
+    in property <bool> logged-in;
+    in property <string> account;
+    in property <string> token-store;
+    in property <bool> login-busy;
+    in-out property <string> interface;
+    in-out property <string> proxy;
+    in property <[string]> servers;
+    in-out property <int> server;
+    in property <[string]> qualities;
+    in-out property <int> quality;
+    in property <[string]> concurrency-options;
+    in-out property <int> concurrency;
+    in-out property <string> cache-limit;
+    in property <[string]> skip-options;
+    in property <[bool]> skip;
+    in property <string> api-base;
+    in property <string> library-path;
+    in property <bool> dirty;
+    in property <string> version;
+
+    callback login();
+    callback logout();
+    callback changed();
+    callback server-chosen(int);
+    callback quality-chosen(int);
+    callback concurrency-chosen(int);
+    callback skip-toggled(int, bool);
+    callback theme-toggled(bool);
+    callback save();
+    callback open-library();
+}
+
+export component SettingsScreen inherits Rectangle {
+    ScrollView {
+        VerticalLayout {
+            padding: Theme.pad;
+            spacing: 16px;
+            alignment: start;
+            Heading { text: "Аккаунт"; }
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: SettingsState.account;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if SettingsState.logged-in: Btn { text: "Выйти"; kind: BtnKind.danger; clicked => { SettingsState.logout(); } }
+                if !SettingsState.logged-in: Btn {
+                    text: SettingsState.login-busy ? "Окно входа открыто…" : "Войти";
+                    kind: BtnKind.primary;
+                    enabled: !SettingsState.login-busy;
+                    clicked => { SettingsState.login(); }
+                }
+            }
+            Dim { text: "Токен хранится: " + SettingsState.token-store; }
+
+            Heading { text: "Вид"; }
+            FormRow {
+                label: "Тёмная тема";
+                Switch {
+                    checked: Theme.dark;
+                    toggled => { SettingsState.theme-toggled(self.checked); }
+                }
+            }
+
+            Heading { text: "Сеть"; }
+            FormRow {
+                label: "Сетевой интерфейс";
+                LineEdit {
+                    placeholder-text: "например enp4s0";
+                    text <=> SettingsState.interface;
+                    edited => { SettingsState.changed(); }
+                }
+            }
+            FormRow {
+                label: "Прокси";
+                LineEdit {
+                    placeholder-text: "socks5h://127.0.0.1:1080";
+                    text <=> SettingsState.proxy;
+                    edited => { SettingsState.changed(); }
+                }
+            }
+            Dim { text: "Сейчас API работает через " + SettingsState.api-base; }
+
+            Heading { text: "Загрузки и видео"; }
+            FormRow {
+                label: "Сервер картинок";
+                ComboBox {
+                    model: SettingsState.servers;
+                    current-index <=> SettingsState.server;
+                    selected => { SettingsState.server-chosen(self.current-index); }
+                }
+            }
+            FormRow {
+                label: "Качество видео не выше";
+                ComboBox {
+                    model: SettingsState.qualities;
+                    current-index <=> SettingsState.quality;
+                    selected => { SettingsState.quality-chosen(self.current-index); }
+                }
+            }
+            FormRow {
+                label: "Картинок одновременно";
+                ComboBox {
+                    model: SettingsState.concurrency-options;
+                    current-index <=> SettingsState.concurrency;
+                    selected => { SettingsState.concurrency-chosen(self.current-index); }
+                }
+            }
+            FormRow {
+                label: "Кэш картинок, МБ";
+                LineEdit {
+                    input-type: number;
+                    text <=> SettingsState.cache-limit;
+                    edited => { SettingsState.changed(); }
+                }
+            }
+            Text { text: "mpv сам пропускает по разметке команды:"; color: Theme.text; }
+            for name[i] in SettingsState.skip-options: FormRow {
+                label: name;
+                Switch {
+                    checked: SettingsState.skip[i];
+                    toggled => { SettingsState.skip-toggled(i, self.checked); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Dim { text: "Библиотека: " + SettingsState.library-path; vertical-alignment: center; horizontal-stretch: 1; }
+                Btn { text: "Открыть"; kind: BtnKind.ghost; clicked => { SettingsState.open-library(); } }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Btn {
+                    text: "Сохранить";
+                    kind: BtnKind.primary;
+                    enabled: SettingsState.dirty;
+                    clicked => { SettingsState.save(); }
+                }
+            }
+            Dim { text: "Полка " + SettingsState.version + ". Неофициальный клиент, не связан с командой lib.social. Код под лицензией GNU AGPL-3.0."; }
+        }
+    }
+}

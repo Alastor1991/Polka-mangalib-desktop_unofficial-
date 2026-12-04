@@ -62,6 +62,10 @@ pub struct Config {
     /// Что mpv пропускает сам по разметке команды: `opening`, `ending`, `ost`,
     /// `compilation`, `splashScreen`. По умолчанию ничего, как на сайте.
     pub auto_skip: Vec<String>,
+    /// Тёмная тема окна. По умолчанию включена.
+    pub dark_theme: bool,
+    /// Размер шрифта в читалке ранобэ, точки.
+    pub ranobe_font_size: u32,
 }
 
 impl Default for Config {
@@ -79,6 +83,8 @@ impl Default for Config {
             oauth_client_id: None,
             oauth_redirect_uri: None,
             auto_skip: Vec::new(),
+            dark_theme: true,
+            ranobe_font_size: 18,
         }
     }
 }

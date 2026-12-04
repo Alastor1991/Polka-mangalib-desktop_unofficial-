@@ -1,0 +1,262 @@
+// Страница тайтла: обложка и действия слева, главы или серии справа.
+import { ComboBox, ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Btn, BtnKind, Chip, Cover, IconBtn, Heading, Dim, Divider, StatusPane } from "../widgets.slint";
+
+export struct ItemRow {
+    title: string,
+    // Переводчик главы или пусто.
+    sub: string,
+    // Прочитано, скачано, откроется и так далее.
+    status: string,
+    done: bool,
+    // Глава открыта для чтения (не платная и не в раннем доступе).
+    open: bool,
+    downloaded: bool,
+}
+
+export global TitleState {
+    in property <bool> loaded;
+    in property <string> error;
+    in property <string> name;
+    in property <string> alt-name;
+    in property <string> facts;
+    in property <string> genres;
+    in property <string> summary;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <bool> offline;
+    in property <string> busy;
+    in property <bool> is-anime;
+    in property <bool> is-ranobe;
+
+    // Закладки сайта, если выполнен вход: папки и выбранная (-1 – нет закладки).
+    in property <bool> use-folders;
+    in property <[string]> folders;
+    in-out property <int> folder;
+    in property <bool> in-library;
+    in property <string> resume-label;
+
+    in property <string> count-label;
+    in property <bool> newest-first;
+    in property <[string]> variants;
+    in-out property <int> variant;
+    in property <string> variant-label;
+    in property <[ItemRow]> rows;
+
+    callback back();
+    callback retry();
+    callback folder-chosen(int);
+    callback toggle-library();
+    callback open-site();
+    callback resume();
+    callback read-first();
+    callback download-all();
+    callback export();
+    callback toggle-order();
+    callback variant-chosen(int);
+    callback read(int);
+    callback mark(int, bool);
+    callback download(int);
+    callback remove(int);
+    callback kodik(int);
+}
+
+component ItemLine inherits Rectangle {
+    in property <ItemRow> item;
+    in property <bool> anime;
+    callback read();
+    callback mark(bool);
+    callback download();
+    callback remove();
+    callback kodik();
+    height: 52px;
+    background: touch.has-hover ? Theme.surface-2 : transparent;
+    border-radius: Theme.radius-small;
+    touch := TouchArea {
+        enabled: root.item.open;
+        mouse-cursor: root.item.open ? pointer : default;
+        clicked => { root.read(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.item.title;
+                color: root.item.done ? Theme.text-dim : root.item.open ? Theme.text : Theme.text-faint;
+                font-size: Theme.font-body;
+                overflow: elide;
+            }
+            if root.item.sub != "" || root.item.status != "": Text {
+                text: root.item.sub == "" ? root.item.status : root.item.status == "" ? root.item.sub : root.item.sub + " · " + root.item.status;
+                color: Theme.text-dim;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconBtn {
+                icon: @image-url("../icons/check.svg");
+                label: root.item.done ? "Снять отметку" : "Отметить прочитанным";
+                active: root.item.done;
+                clicked => { root.mark(!root.item.done); }
+            }
+        }
+        if root.anime: VerticalLayout {
+            alignment: center;
+            IconBtn {
+                icon: @image-url("../icons/external.svg");
+                label: "Открыть плеер Kodik в браузере";
+                clicked => { root.kodik(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconBtn {
+                icon: root.item.downloaded ? @image-url("../icons/trash.svg") : @image-url("../icons/download.svg");
+                label: root.item.downloaded ? "Удалить скачанное" : "Скачать";
+                enabled: root.item.downloaded || root.item.open;
+                clicked => {
+                    if (root.item.downloaded) { root.remove(); } else { root.download(); }
+                }
+            }
+        }
+    }
+}
+
+export component TitleScreen inherits Rectangle {
+    if !TitleState.loaded: VerticalLayout {
+        HorizontalLayout {
+            padding: 12px;
+            alignment: start;
+            Btn { text: "← Назад"; kind: BtnKind.ghost; clicked => { TitleState.back(); } }
+        }
+        StatusPane {
+            loading: TitleState.error == "";
+            text: TitleState.error == "" ? "Загружаю…" : "Не загрузилось: " + TitleState.error;
+            can-retry: TitleState.error != "";
+            retry => { TitleState.retry(); }
+        }
+    }
+    if TitleState.loaded: HorizontalLayout {
+        ScrollView {
+            width: min(380px, root.width * 0.42);
+            VerticalLayout {
+                padding: Theme.pad;
+                spacing: 12px;
+                alignment: start;
+                HorizontalLayout {
+                    alignment: start;
+                    Btn { text: "← Назад"; kind: BtnKind.ghost; clicked => { TitleState.back(); } }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Cover {
+                        width: 220px;
+                        height: 312px;
+                        source: TitleState.cover;
+                        loaded: TitleState.has-cover;
+                        placeholder: TitleState.name;
+                    }
+                }
+                Text {
+                    text: TitleState.name;
+                    font-size: Theme.font-h1;
+                    font-weight: 700;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                if TitleState.alt-name != "": Dim { text: TitleState.alt-name; font-size: Theme.font-body; }
+                Text { text: TitleState.facts; color: Theme.text; wrap: word-wrap; }
+                if TitleState.genres != "": Dim { text: TitleState.genres; }
+                if TitleState.offline: Text {
+                    text: "Нет связи: показано скачанное";
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                }
+                if TitleState.resume-label != "": Btn {
+                    text: TitleState.resume-label;
+                    kind: BtnKind.primary;
+                    clicked => { TitleState.resume(); }
+                }
+                if TitleState.resume-label == "" && !TitleState.is-anime: Btn {
+                    text: "Читать с начала";
+                    kind: BtnKind.primary;
+                    clicked => { TitleState.read-first(); }
+                }
+                if TitleState.use-folders: ComboBox {
+                    model: TitleState.folders;
+                    current-index <=> TitleState.folder;
+                    selected => { TitleState.folder-chosen(self.current-index); }
+                }
+                if !TitleState.use-folders: Btn {
+                    text: TitleState.in-library ? "✓ В библиотеке" : "+ В библиотеку";
+                    kind: TitleState.in-library ? BtnKind.secondary : BtnKind.primary;
+                    clicked => { TitleState.toggle-library(); }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    if !TitleState.is-anime: Btn { text: "Скачать все"; horizontal-stretch: 1; clicked => { TitleState.download-all(); } }
+                    if !TitleState.is-anime: Btn {
+                        text: TitleState.is-ranobe ? "EPUB" : "CBZ";
+                        horizontal-stretch: 1;
+                        clicked => { TitleState.export(); }
+                    }
+                    Btn { text: "На сайте"; horizontal-stretch: 1; clicked => { TitleState.open-site(); } }
+                }
+                if TitleState.busy != "": Dim { text: TitleState.busy; }
+                Divider {}
+                Text {
+                    text: TitleState.summary;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    font-size: Theme.font-body;
+                }
+            }
+        }
+        Rectangle { width: 1px; background: Theme.border; }
+        VerticalLayout {
+            padding: Theme.pad;
+            padding-bottom: 0;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 10px;
+                Heading { text: TitleState.count-label; vertical-alignment: center; }
+                Btn {
+                    text: TitleState.newest-first ? "Сначала новые" : "Сначала первые";
+                    kind: BtnKind.ghost;
+                    clicked => { TitleState.toggle-order(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if TitleState.variants.length > 0: Text {
+                    text: TitleState.variant-label;
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                }
+                if TitleState.variants.length > 0: ComboBox {
+                    model: TitleState.variants;
+                    current-index <=> TitleState.variant;
+                    selected => { TitleState.variant-chosen(self.current-index); }
+                    min-width: 220px;
+                }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for row[i] in TitleState.rows: ItemLine {
+                    item: row;
+                    anime: TitleState.is-anime;
+                    read => { TitleState.read(i); }
+                    mark(done) => { TitleState.mark(i, done); }
+                    download => { TitleState.download(i); }
+                    remove => { TitleState.remove(i); }
+                    kodik => { TitleState.kodik(i); }
+                }
+            }
+        }
+    }
+}

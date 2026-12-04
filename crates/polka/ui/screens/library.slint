@@ -1,0 +1,60 @@
+// Библиотека: закладки аккаунта по папкам сайта и тайтлы на устройстве.
+import { Theme } from "../theme.slint";
+import { Chip, CardGrid, TitleCardData, ListState, Dim } from "../widgets.slint";
+
+export struct SectionChip {
+    label: string,
+    // Номер раздела, который уходит обратно в `section-chosen`.
+    id: int,
+}
+
+// Строка разделов: «На устройстве» или папки одного вида (манга, аниме, ранобэ).
+export struct SectionGroup {
+    label: string,
+    chips: [SectionChip],
+}
+
+export global LibraryState {
+    in property <[SectionGroup]> groups;
+    in property <int> section;
+    in property <[TitleCardData]> items;
+    in property <ListState> state;
+    callback section-chosen(int);
+    callback open(int);
+    callback more();
+    callback retry();
+}
+
+export component LibraryScreen inherits Rectangle {
+    property <length> bar-height: bar.preferred-height;
+    CardGrid {
+        y: bar-height;
+        height: parent.height - bar-height;
+        items: LibraryState.items;
+        state: LibraryState.state;
+        open(i) => { LibraryState.open(i); }
+        more => { LibraryState.more(); }
+        retry => { LibraryState.retry(); }
+    }
+    bar := VerticalLayout {
+        y: 0;
+        height: self.preferred-height;
+        padding: Theme.pad;
+        padding-bottom: 8px;
+        spacing: 8px;
+        for group in LibraryState.groups: HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Dim {
+                text: group.label;
+                width: 70px;
+                vertical-alignment: center;
+            }
+            for s in group.chips: Chip {
+                text: s.label;
+                selected: s.id == LibraryState.section;
+                clicked => { LibraryState.section-chosen(s.id); }
+            }
+        }
+    }
+}

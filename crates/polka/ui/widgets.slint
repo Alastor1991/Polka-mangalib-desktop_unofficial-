@@ -1,0 +1,414 @@
+// Общие элементы интерфейса: кнопки, обложки, карточки тайтлов, сетка, строки
+// состояния. Экраны собираются из них.
+import { Theme } from "theme.slint";
+import { Spinner } from "std-widgets.slint";
+
+export enum BtnKind { primary, secondary, ghost, danger }
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <BtnKind> kind: BtnKind.secondary;
+    in property <bool> enabled: true;
+    in property <length> font-size: Theme.font-body;
+    in property <bool> compact: false;
+    callback clicked();
+
+    property <bool> hover: touch.has-hover && enabled;
+    min-height: compact ? 26px : 32px;
+    min-width: label.preferred-width + (compact ? 16px : 28px);
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-small;
+    background: !enabled ? (kind == BtnKind.primary ? Theme.surface-3 : transparent)
+        : kind == BtnKind.primary ? (hover ? Theme.accent-hover : Theme.accent)
+        : kind == BtnKind.secondary ? (hover ? Theme.surface-3 : Theme.surface-2)
+        : kind == BtnKind.danger ? (hover ? Theme.danger-soft : transparent)
+        : (hover ? Theme.surface-2 : transparent);
+    border-width: kind == BtnKind.danger ? 1px : 0px;
+    border-color: Theme.danger;
+    opacity: touch.pressed ? 0.85 : 1.0;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { if (enabled) { clicked(); } }
+
+    label := Text {
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: kind == BtnKind.primary ? 600 : 500;
+        color: !enabled ? Theme.text-faint
+            : kind == BtnKind.primary ? Theme.on-accent
+            : kind == BtnKind.danger ? Theme.danger
+            : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Переключатель-«таблетка»: вкладки, сайты, папки.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <string> badge;
+    callback clicked();
+    property <bool> hover: touch.has-hover;
+    min-height: 30px;
+    min-width: row.preferred-width + 24px;
+    horizontal-stretch: 0;
+    border-radius: 15px;
+    background: selected ? Theme.accent-soft : hover ? Theme.surface-2 : transparent;
+    border-width: 1px;
+    border-color: selected ? Theme.accent : Theme.border;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checked: selected;
+    accessible-action-default => { clicked(); }
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Text {
+            text: root.text;
+            font-size: Theme.font-body;
+            color: root.selected ? Theme.accent : Theme.text;
+            vertical-alignment: center;
+        }
+        if root.badge != "": VerticalLayout {
+          alignment: center;
+          Rectangle {
+            height: 18px;
+            width: max(18px, badge-text.preferred-width + 10px);
+            border-radius: 9px;
+            background: Theme.accent;
+            badge-text := Text {
+                text: root.badge;
+                font-size: 11px;
+                font-weight: 700;
+                color: Theme.on-accent;
+            }
+          }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Ссылка-текст: «Показать ещё», имя автора и так далее.
+export component LinkText inherits Text {
+    callback clicked();
+    color: touch.has-hover ? Theme.accent-hover : Theme.accent;
+    font-size: Theme.font-body;
+    accessible-role: button;
+    accessible-action-default => { clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Cover inherits Rectangle {
+    in property <image> source;
+    in property <bool> loaded;
+    in property <string> placeholder;
+    border-radius: Theme.radius-small;
+    background: Theme.surface-2;
+    clip: true;
+    if !root.loaded && root.placeholder != "": Text {
+        width: parent.width - 16px;
+        text: root.placeholder;
+        font-size: Theme.font-small;
+        color: Theme.text-faint;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.loaded: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+}
+
+// Тайтл в сетке: каталог, библиотека, ленты.
+export struct TitleCardData {
+    name: string,
+    // Строка под названием: вид, рейтинг, сайт.
+    meta: string,
+    // Пометка на обложке: «18+», «Скачано», папка закладок.
+    badge: string,
+    cover: image,
+    has-cover: bool,
+}
+
+export component TitleCard inherits Rectangle {
+    in property <TitleCardData> data;
+    callback clicked();
+    property <bool> hover: touch.has-hover;
+    width: Theme.card-width;
+    height: Theme.card-cover-height + 62px;
+    border-radius: Theme.radius;
+    background: hover ? Theme.surface-2 : transparent;
+    accessible-role: button;
+    accessible-label: data.name;
+    accessible-action-default => { clicked(); }
+    VerticalLayout {
+        padding: 4px;
+        spacing: 6px;
+        Rectangle {
+            height: Theme.card-cover-height - 8px;
+            Cover {
+                source: root.data.cover;
+                loaded: root.data.has-cover;
+                placeholder: root.data.name;
+            }
+            if root.data.badge != "": Rectangle {
+                x: 6px;
+                y: 6px;
+                height: 20px;
+                width: badge.preferred-width + 12px;
+                border-radius: 4px;
+                background: #000000b0;
+                badge := Text {
+                    text: root.data.badge;
+                    font-size: 11px;
+                    color: #ffffff;
+                }
+            }
+        }
+        Text {
+            text: root.data.name;
+            font-size: Theme.font-body;
+            color: Theme.text;
+            wrap: word-wrap;
+            overflow: elide;
+            max-lines: 2;
+            vertical-stretch: 1;
+        }
+        Text {
+            text: root.data.meta;
+            font-size: Theme.font-small;
+            color: Theme.text-dim;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Состояние списка под ним: грузится, ошибка, пусто, есть ещё.
+export struct ListState {
+    loading: bool,
+    error: string,
+    has-more: bool,
+    empty: bool,
+    empty-text: string,
+}
+
+export component ListFooter inherits VerticalLayout {
+    in property <ListState> state;
+    callback more();
+    callback retry();
+    alignment: start;
+    padding: 12px;
+    spacing: 8px;
+    if state.loading: HorizontalLayout {
+        alignment: center;
+        spacing: 10px;
+        Spinner { indeterminate: true; width: 20px; height: 20px; }
+        Text { text: "Загружаю…"; color: Theme.text-dim; vertical-alignment: center; }
+    }
+    if !state.loading && state.error != "": HorizontalLayout {
+        alignment: center;
+        spacing: 12px;
+        Text {
+            text: "Не загрузилось: " + state.error;
+            color: Theme.danger;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            max-width: 520px;
+        }
+        Btn { text: "Ещё раз"; clicked => { root.retry(); } }
+    }
+    if !state.loading && state.error == "" && state.empty: Text {
+        text: state.empty-text;
+        color: Theme.text-dim;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    if !state.loading && state.error == "" && !state.empty && state.has-more: HorizontalLayout {
+        alignment: center;
+        Btn { text: "Показать ещё"; clicked => { root.more(); } }
+    }
+}
+
+// Сетка карточек с подгрузкой при прокрутке. Колонок столько, сколько влезает.
+export component CardGrid inherits Flickable {
+    in property <[TitleCardData]> items;
+    in property <ListState> state;
+    // Что показать над сеткой (фильтры) – высота, которую надо оставить.
+    in property <length> top-gap: 0px;
+    callback open(int);
+    callback more();
+    callback retry();
+
+    property <length> cell-w: Theme.card-width + 12px;
+    property <length> cell-h: Theme.card-cover-height + 62px + 12px;
+    property <int> cols: max(1, floor((self.width - 2 * Theme.pad + 12px) / cell-w));
+    property <length> side: (self.width - cols * cell-w + 12px) / 2;
+    property <int> rows: ceil(items.length / cols);
+    content-height: top-gap + rows * cell-h + footer.preferred-height + Theme.pad;
+    content-width: self.width;
+    interactive: false;
+
+    // Почти докрутили до конца: просим следующую страницу. Повторы отсекает ядро.
+    changed content-y => { self.check-more(); }
+    changed content-height => { self.check-more(); }
+    function check-more() {
+        if (state.has-more && !state.loading && state.error == ""
+            && -self.content-y + self.height > self.content-height - 2 * cell-h) {
+            root.more();
+        }
+    }
+
+    for item[i] in items: TitleCard {
+        x: side + mod(i, cols) * cell-w;
+        y: top-gap + floor(i / cols) * cell-h;
+        data: item;
+        clicked => { root.open(i); }
+    }
+    footer := ListFooter {
+        x: 0;
+        y: top-gap + rows * cell-h;
+        width: root.width;
+        state: root.state;
+        more => { root.more(); }
+        retry => { root.retry(); }
+    }
+}
+
+export component Heading inherits Text {
+    font-size: Theme.font-h2;
+    font-weight: 600;
+    color: Theme.text;
+}
+
+export component Dim inherits Text {
+    font-size: Theme.font-small;
+    color: Theme.text-dim;
+    wrap: word-wrap;
+}
+
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+// Ошибка или пустота на весь экран с кнопкой повтора.
+export component StatusPane inherits VerticalLayout {
+    in property <string> text;
+    in property <bool> loading;
+    in property <bool> can-retry;
+    callback retry();
+    alignment: center;
+    spacing: 14px;
+    padding: 40px;
+    if root.loading: HorizontalLayout {
+        alignment: center;
+        Spinner { indeterminate: true; width: 32px; height: 32px; }
+    }
+    Text {
+        text: root.text;
+        color: root.can-retry ? Theme.danger : Theme.text-dim;
+        font-size: Theme.font-large;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    if root.can-retry: HorizontalLayout {
+        alignment: center;
+        Btn { text: "Ещё раз"; kind: BtnKind.primary; clicked => { root.retry(); } }
+    }
+}
+
+export component Toast inherits Rectangle {
+    in property <string> text;
+    callback close();
+    height: 44px;
+    border-radius: Theme.radius;
+    background: Theme.surface-3;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000060;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 6px;
+        spacing: 10px;
+        Text {
+            text: root.text;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout { alignment: center; Btn { text: "✕"; kind: BtnKind.ghost; compact: true; clicked => { root.close(); } } }
+    }
+}
+
+export component Icon inherits Image {
+    in property <color> tint: Theme.text;
+    colorize: tint;
+    width: 20px;
+    height: 20px;
+    image-fit: contain;
+}
+
+// Кнопка-значок с подсказкой для читалки экрана.
+export component IconBtn inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <color> tint: active ? Theme.accent : Theme.text-dim;
+    callback clicked();
+    width: 34px;
+    height: 34px;
+    border-radius: Theme.radius-small;
+    background: touch.has-hover && enabled ? Theme.surface-2 : transparent;
+    opacity: enabled ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { if (enabled) { clicked(); } }
+    Icon { source: root.icon; tint: root.tint; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Строка «подпись – значение» в формах.
+export component FormRow inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 12px;
+    Text {
+        text: root.label;
+        width: 240px;
+        color: Theme.text;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    @children
+}

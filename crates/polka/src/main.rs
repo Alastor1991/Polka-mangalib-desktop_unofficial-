@@ -1,8 +1,8 @@
 mod cli;
 mod doctor;
+mod gui;
 mod login;
 mod login_window;
-mod ui;
 
 use anyhow::Result;
 
@@ -66,11 +66,11 @@ fn print_help() {
     );
 }
 
-/// Запускает окно приложения. Свой рантайм tokio живёт всё время работы окна:
-/// на нём крутится загрузчик, а iced исполняет задачи интерфейса на своём.
+/// Запускает окно приложения. Рантайм tokio живёт всё время работы окна: на нём
+/// крутятся загрузчик и запросы экранов, а главный поток занят циклом событий Slint.
 fn gui(runtime: tokio::runtime::Runtime) -> Result<()> {
     let _guard = runtime.enter();
     let config = polka_core::config::Config::load()?;
     let core = runtime.block_on(polka_core::Core::start(config))?;
-    ui::run(core).map_err(|e| anyhow::anyhow!("интерфейс: {e}"))
+    gui::run(core).map_err(|e| anyhow::anyhow!("интерфейс: {e:#}"))
 }

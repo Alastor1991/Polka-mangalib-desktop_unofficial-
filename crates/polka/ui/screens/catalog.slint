@@ -1,0 +1,273 @@
+// Каталог: сайт, поиск, сортировка, фильтры и сетка тайтлов.
+import { LineEdit, ComboBox, ListView, CheckBox, TabWidget, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Btn, BtnKind, Chip, CardGrid, TitleCardData, ListState, IconBtn, Heading, Dim, Divider } from "../widgets.slint";
+
+// Строка панели фильтров. `kind`: 0 – заголовок, 1 – пункт с тремя
+// состояниями (нет, включить, исключить), 2 – пункт с галочкой.
+export struct FilterRow {
+    kind: int,
+    label: string,
+    // 0 – не выбран, 1 – включить, 2 – исключить.
+    state: int,
+    group: int,
+    index: int,
+}
+
+export struct RangeField {
+    label: string,
+    from: string,
+    to: string,
+}
+
+export global CatalogState {
+    in property <[string]> sites;
+    in property <int> site;
+    in-out property <string> query;
+    in property <[string]> sorts;
+    in-out property <int> sort;
+    in property <bool> descending: true;
+    in property <[TitleCardData]> items;
+    in property <ListState> state;
+    in property <int> active-filters;
+    in-out property <bool> filters-open;
+    in property <[FilterRow]> main-filters;
+    in property <[FilterRow]> genres;
+    in property <[FilterRow]> tags;
+    in property <[RangeField]> ranges;
+    in property <bool> genres-any;
+    in property <bool> tags-any;
+    in property <string> filters-error;
+    in-out property <string> tag-query;
+
+    callback site-chosen(int);
+    callback search();
+    callback sort-chosen(int);
+    callback toggle-order();
+    callback open(int);
+    callback more();
+    callback retry();
+    callback open-filters();
+    callback filter-clicked(int /* group */, int /* index */, bool /* exclude */);
+    callback range-edited(int, string, string);
+    callback set-any(int /* 0 жанры, 1 теги */, bool);
+    callback tag-search();
+    callback apply-filters();
+    callback reset-filters();
+}
+
+component FilterLine inherits Rectangle {
+    in property <FilterRow> item;
+    callback clicked(bool);
+    height: root.item.kind == 0 ? 34px : 30px;
+    if root.item.kind == 0: Text {
+        x: 4px;
+        text: root.item.label;
+        font-weight: 600;
+        font-size: Theme.font-body;
+        color: Theme.text;
+        vertical-alignment: bottom;
+        height: parent.height - 4px;
+        y: 0;
+    }
+    if root.item.kind != 0: HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 8px;
+        VerticalLayout {
+          alignment: center;
+          Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 4px;
+            border-width: 1.5px;
+            border-color: root.item.state == 0 ? Theme.text-faint : root.item.state == 1 ? Theme.accent : Theme.danger;
+            background: root.item.state == 0 ? transparent : root.item.state == 1 ? Theme.accent : Theme.danger;
+            Text {
+                text: root.item.state == 1 ? "✓" : root.item.state == 2 ? "−" : "";
+                color: Theme.on-accent;
+                font-size: 13px;
+                font-weight: 700;
+            }
+          }
+        }
+        Text {
+            text: root.item.label;
+            color: root.item.state == 2 ? Theme.danger : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.item.kind == 1: Text {
+            text: "исключить";
+            font-size: Theme.font-small;
+            color: excl.has-hover ? Theme.danger : Theme.text-faint;
+            vertical-alignment: center;
+            excl := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.clicked(true); }
+            }
+        }
+    }
+    if root.item.kind != 0: TouchArea {
+        width: parent.width - (root.item.kind == 1 ? 80px : 0px);
+        x: 0;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(false); }
+    }
+}
+
+component FilterList inherits ListView {
+    in property <[FilterRow]> rows;
+    for row in rows: FilterLine {
+        item: row;
+        clicked(exclude) => { CatalogState.filter-clicked(row.group, row.index, exclude); }
+    }
+}
+
+component FilterPanel inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    // Клик мимо полей не должен уходить в сетку под панелью.
+    TouchArea {}
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Heading { text: "Фильтры"; horizontal-stretch: 1; vertical-alignment: center; }
+            IconBtn { icon: @image-url("../icons/close.svg"); label: "Закрыть"; clicked => { CatalogState.filters-open = false; } }
+        }
+        if CatalogState.filters-error != "": Dim { text: CatalogState.filters-error; color: Theme.danger; }
+        TabWidget {
+            vertical-stretch: 1;
+            Tab {
+                title: "Основное";
+                VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 6px;
+                    for r[i] in CatalogState.ranges: HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: r.label; width: 110px; color: Theme.text; vertical-alignment: center; }
+                        LineEdit {
+                            text: r.from;
+                            placeholder-text: "от";
+                            input-type: decimal;
+                            edited(t) => { CatalogState.range-edited(i, t, r.to); }
+                        }
+                        LineEdit {
+                            text: r.to;
+                            placeholder-text: "до";
+                            input-type: decimal;
+                            edited(t) => { CatalogState.range-edited(i, r.from, t); }
+                        }
+                    }
+                    FilterList { rows: CatalogState.main-filters; vertical-stretch: 1; }
+                }
+            }
+            Tab {
+                title: "Жанры";
+                VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 6px;
+                    CheckBox {
+                        text: "Хотя бы один из выбранных";
+                        checked: CatalogState.genres-any;
+                        toggled => { CatalogState.set-any(0, self.checked); }
+                    }
+                    FilterList { rows: CatalogState.genres; vertical-stretch: 1; }
+                }
+            }
+            Tab {
+                title: "Теги";
+                VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 6px;
+                    LineEdit {
+                        placeholder-text: "Найти тег";
+                        text <=> CatalogState.tag-query;
+                        edited => { CatalogState.tag-search(); }
+                    }
+                    CheckBox {
+                        text: "Хотя бы один из выбранных";
+                        checked: CatalogState.tags-any;
+                        toggled => { CatalogState.set-any(1, self.checked); }
+                    }
+                    FilterList { rows: CatalogState.tags; vertical-stretch: 1; }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Btn { text: "Сбросить"; kind: BtnKind.ghost; clicked => { CatalogState.reset-filters(); } }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: "Показать"; kind: BtnKind.primary; clicked => { CatalogState.apply-filters(); } }
+        }
+    }
+}
+
+export component CatalogScreen inherits Rectangle {
+    property <length> bar-height: bar.preferred-height;
+    grid := CardGrid {
+        y: bar-height;
+        height: parent.height - bar-height;
+        items: CatalogState.items;
+        state: CatalogState.state;
+        open(i) => { CatalogState.open(i); }
+        more => { CatalogState.more(); }
+        retry => { CatalogState.retry(); }
+    }
+    bar := VerticalLayout {
+        y: 0;
+        height: self.preferred-height;
+        padding: Theme.pad;
+        padding-bottom: 10px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for s[i] in CatalogState.sites: Chip {
+                text: s;
+                selected: i == CatalogState.site;
+                clicked => { CatalogState.site-chosen(i); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            LineEdit {
+                placeholder-text: "Название, автор, альтернативное название";
+                text <=> CatalogState.query;
+                accepted => { CatalogState.search(); }
+                horizontal-stretch: 1;
+            }
+            Btn { text: "Найти"; kind: BtnKind.primary; clicked => { CatalogState.search(); } }
+            ComboBox {
+                model: CatalogState.sorts;
+                current-index <=> CatalogState.sort;
+                selected => { CatalogState.sort-chosen(self.current-index); }
+                min-width: 190px;
+            }
+            Btn {
+                text: CatalogState.descending ? "↓" : "↑";
+                kind: BtnKind.secondary;
+                clicked => { CatalogState.toggle-order(); }
+            }
+            Chip {
+                text: "Фильтры";
+                badge: CatalogState.active-filters > 0 ? CatalogState.active-filters : "";
+                selected: CatalogState.filters-open;
+                clicked => { CatalogState.open-filters(); }
+            }
+        }
+    }
+    if CatalogState.filters-open: Rectangle {
+        background: Theme.overlay;
+        TouchArea { clicked => { CatalogState.filters-open = false; } }
+    }
+    if CatalogState.filters-open: FilterPanel {
+        x: parent.width - self.width;
+        width: min(420px, parent.width);
+        height: parent.height;
+    }
+}

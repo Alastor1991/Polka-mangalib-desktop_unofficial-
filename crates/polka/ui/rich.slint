@@ -1,0 +1,88 @@
+// Форматированный текст сайта (`rich::Doc`): абзацы, заголовки, цитаты, списки,
+// картинки. Комментарии, новости, форум, ранобэ и описания показываются им.
+import { Theme } from "theme.slint";
+
+export struct RichBlock {
+    // 0 – текст, 1 – заголовок, 2 – картинка, 3 – черта, 4 – подпись спойлера.
+    kind: int,
+    text: styled-text,
+    image: image,
+    has-image: bool,
+    // Высота к ширине у картинки, пока она не загрузилась.
+    aspect: float,
+    // Вложенность: цитата и список сдвигают блок вправо.
+    indent: int,
+    quote: bool,
+    // Номер блока документа, к которому относится строка.
+    source: int,
+}
+
+// Одна строка форматированного текста: абзац, заголовок, картинка или черта.
+export component RichRow inherits HorizontalLayout {
+    in property <RichBlock> block;
+    in property <int> index;
+    in property <length> font-size: Theme.font-body;
+    in property <color> color: Theme.text;
+    in property <bool> selectable: true;
+    callback link(string);
+    callback image-clicked(int);
+    padding-left: root.block.indent * 18px;
+    spacing: 10px;
+    if root.block.quote: Rectangle { width: 3px; background: Theme.border; }
+    if root.block.kind == 0 || root.block.kind == 1 || root.block.kind == 4: StyledText {
+        text: root.block.text;
+        default-font-size: root.block.kind == 1 ? root.font-size * 1.3 : root.font-size;
+        default-color: root.block.kind == 4 ? Theme.text-dim : root.color;
+        link-color: Theme.accent;
+        selectable: root.selectable;
+        horizontal-stretch: 1;
+        link-clicked(url) => { root.link(url); }
+    }
+    if root.block.kind == 2: Rectangle {
+        // Маленькую картинку не растягиваем: размытая хуже маленькой.
+        property <length> w: min(root.width - root.block.indent * 18px, 720px,
+            root.block.has-image ? max(160px, root.block.image.width * 1px) : 720px);
+        height: w * (root.block.has-image ? root.block.image.height / max(1, root.block.image.width) : root.block.aspect);
+        horizontal-stretch: 1;
+        Rectangle {
+            x: 0;
+            width: w;
+            border-radius: Theme.radius-small;
+            background: Theme.surface-2;
+            clip: true;
+            if root.block.has-image: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.block.image;
+                image-fit: contain;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.image-clicked(root.index); }
+            }
+        }
+    }
+    if root.block.kind == 3: Rectangle {
+        height: 17px;
+        Rectangle { height: 1px; background: Theme.border; }
+    }
+}
+
+export component RichView inherits VerticalLayout {
+    in property <[RichBlock]> blocks;
+    in property <length> font-size: Theme.font-body;
+    in property <color> color: Theme.text;
+    in property <bool> selectable: true;
+    callback link(string);
+    callback image-clicked(int);
+    spacing: 8px;
+    for block[i] in root.blocks: RichRow {
+        block: block;
+        index: i;
+        font-size: root.font-size;
+        color: root.color;
+        selectable: root.selectable;
+        link(url) => { root.link(url); }
+        image-clicked(n) => { root.image-clicked(n); }
+    }
+}

@@ -1,0 +1,182 @@
+// Читалка ранобэ: текст главы одной колонкой. Место запоминается по абзацам.
+import { Theme } from "../theme.slint";
+import { Btn, BtnKind, StatusPane } from "../widgets.slint";
+import { RichBlock, RichRow } from "../rich.slint";
+
+export global RanobeState {
+    in property <string> title;
+    in property <string> chapter;
+    in property <[RichBlock]> blocks;
+    in property <bool> has-prev;
+    in property <bool> has-next;
+    in property <bool> loading;
+    in property <string> error;
+    // Где остановились: «12 из 140».
+    in property <string> counter;
+    in property <int> font-size: 18;
+    // Rust просит перемотать к строке: номер и счётчик просьб.
+    in property <int> jump-row;
+    in property <int> jump-serial;
+    in property <bool> can-like;
+    in property <bool> liked;
+    in property <string> likes;
+
+    callback close();
+    callback row-shown(int);
+    // Колонку докрутили до конца: последний абзац прочитан, даже если он не дошёл до верха.
+    callback reached-end();
+    callback next-chapter();
+    callback prev-chapter();
+    callback font-step(int);
+    callback retry();
+    callback like();
+    callback link(string);
+    callback image-clicked(int);
+}
+
+export component RanobeScreen inherits Rectangle {
+    background: Theme.bg;
+    property <length> column-width: min(760px, self.width - 48px);
+    property <length> bar-h: 52px;
+    forward-focus: keys;
+
+    init => { keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { RanobeState.close(); return accept; }
+            if (event.text == Key.PageDown || (event.text == " " && !event.modifiers.shift)) {
+                flick.content-y = max(flick.height - flick.content-height, flick.content-y - flick.height * 0.85);
+                return accept;
+            }
+            if (event.text == Key.PageUp || (event.text == " " && event.modifiers.shift)) {
+                flick.content-y = min(0, flick.content-y + flick.height * 0.85);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) { flick.content-y = max(flick.height - flick.content-height, flick.content-y - 80px); return accept; }
+            if (event.text == Key.UpArrow) { flick.content-y = min(0, flick.content-y + 80px); return accept; }
+            if (event.text == Key.Home) { flick.content-y = 0; return accept; }
+            if (event.text == Key.End) { flick.content-y = flick.height - flick.content-height; return accept; }
+            if (event.text == Key.RightArrow || event.text == "]" || event.text == "n" || event.text == "т") { RanobeState.next-chapter(); return accept; }
+            if (event.text == Key.LeftArrow || event.text == "[" || event.text == "p" || event.text == "з") { RanobeState.prev-chapter(); return accept; }
+            if (event.text == "+" || event.text == "=") { RanobeState.font-step(1); return accept; }
+            if (event.text == "-") { RanobeState.font-step(-1); return accept; }
+            reject
+        }
+    }
+
+    if RanobeState.error != "" || RanobeState.loading: StatusPane {
+        y: bar-h;
+        height: parent.height - bar-h;
+        loading: RanobeState.loading;
+        text: RanobeState.loading ? "Загружаю главу…" : RanobeState.error;
+        can-retry: !RanobeState.loading;
+        retry => { RanobeState.retry(); }
+    }
+
+    flick := Flickable {
+        y: bar-h;
+        height: parent.height - bar-h;
+        visible: RanobeState.error == "" && !RanobeState.loading;
+        content-height: column.preferred-height;
+        // Конец колонки на экране: последний абзац мог так и не подняться к верхней трети.
+        // Пока глава грузится, условие ложно: иначе у короткой главы оно не поменялось бы.
+        property <bool> at-end: self.visible && RanobeState.blocks.length > 0
+            && self.content-y <= self.height - self.content-height + 4px;
+        changed at-end => { if (self.at-end) { RanobeState.reached-end(); } }
+        column := VerticalLayout {
+            x: (flick.width - root.column-width) / 2;
+            width: root.column-width;
+            padding-top: 28px;
+            padding-bottom: 28px;
+            spacing: RanobeState.font-size * 0.7px;
+            Text {
+                text: RanobeState.chapter;
+                color: Theme.text;
+                font-size: RanobeState.font-size * 1.35px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            for block[i] in RanobeState.blocks: RichRow {
+                block: block;
+                index: i;
+                font-size: RanobeState.font-size * 1px;
+                link(url) => { RanobeState.link(url); }
+                image-clicked(n) => { RanobeState.image-clicked(n); }
+                // Строка у верхней трети экрана: по ней ядро запоминает абзац.
+                property <bool> on-top: self.y <= -flick.content-y + flick.height / 3
+                    && self.y + self.height + parent.spacing > -flick.content-y + flick.height / 3;
+                changed on-top => { if (self.on-top) { RanobeState.row-shown(i); } }
+                property <int> serial: RanobeState.jump-serial;
+                changed serial => {
+                    if (i == RanobeState.jump-row) {
+                        flick.content-y = max(flick.height - flick.content-height, min(0, -self.y + 16px));
+                    }
+                }
+            }
+            Rectangle { height: 24px; }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 12px;
+                Btn {
+                    text: "‹ Предыдущая";
+                    enabled: RanobeState.has-prev;
+                    clicked => { RanobeState.prev-chapter(); }
+                }
+                Btn {
+                    text: RanobeState.has-next ? "Следующая глава ›" : "Это последняя глава";
+                    kind: BtnKind.primary;
+                    enabled: RanobeState.has-next;
+                    clicked => { RanobeState.next-chapter(); }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: bar-h;
+        y: 0;
+        background: Theme.surface;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Btn { text: "← К тайтлу"; kind: BtnKind.ghost; clicked => { RanobeState.close(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: RanobeState.title; color: Theme.text-dim; font-size: Theme.font-small; overflow: elide; }
+                Text { text: RanobeState.chapter; color: Theme.text; font-size: Theme.font-large; overflow: elide; }
+            }
+            Text { text: RanobeState.counter; color: Theme.text-dim; vertical-alignment: center; }
+            if RanobeState.can-like: VerticalLayout {
+                alignment: center;
+                Btn {
+                    text: (RanobeState.liked ? "♥ " : "♡ ") + RanobeState.likes;
+                    kind: BtnKind.ghost;
+                    clicked => { RanobeState.like(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn { text: "A−"; kind: BtnKind.ghost; clicked => { RanobeState.font-step(-1); keys.focus(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn { text: "A+"; kind: BtnKind.ghost; clicked => { RanobeState.font-step(1); keys.focus(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn { text: "‹ Глава"; enabled: RanobeState.has-prev; clicked => { RanobeState.prev-chapter(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn { text: "Глава ›"; enabled: RanobeState.has-next; clicked => { RanobeState.next-chapter(); } }
+            }
+        }
+    }
+}

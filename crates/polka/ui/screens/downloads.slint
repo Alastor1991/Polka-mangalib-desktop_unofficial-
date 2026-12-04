@@ -1,0 +1,97 @@
+// Очередь загрузок.
+import { ListView, ProgressIndicator } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Btn, BtnKind, Card, Heading, Dim, StatusPane } from "../widgets.slint";
+
+export struct DownloadLine {
+    name: string,
+    status: string,
+    progress: float,
+    failed: bool,
+    can-pause: bool,
+    can-resume: bool,
+}
+
+export global DownloadsState {
+    in property <[DownloadLine]> rows;
+    in property <string> summary;
+    in property <bool> show-done;
+    in property <int> done-count;
+    in property <int> failed-count;
+    in property <bool> elsewhere;
+    callback pause(int);
+    callback resume(int);
+    callback remove(int);
+    callback toggle-done();
+    callback retry-failed();
+    callback open-folder();
+}
+
+export component DownloadsScreen inherits Rectangle {
+    VerticalLayout {
+        padding: Theme.pad;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            Heading { text: DownloadsState.summary; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            if DownloadsState.failed-count > 0: Btn {
+                text: "Повторить упавшие (" + DownloadsState.failed-count + ")";
+                kind: BtnKind.primary;
+                clicked => { DownloadsState.retry-failed(); }
+            }
+            Btn {
+                text: (DownloadsState.show-done ? "Скрыть скачанное (" : "Показать скачанное (") + DownloadsState.done-count + ")";
+                kind: BtnKind.ghost;
+                clicked => { DownloadsState.toggle-done(); }
+            }
+            Btn { text: "Открыть папку"; kind: BtnKind.ghost; clicked => { DownloadsState.open-folder(); } }
+        }
+        if DownloadsState.elsewhere: Dim {
+            text: "Загрузки сейчас ведёт другой запуск Полки (например, polka download). Когда он закончит, очередь продолжится здесь.";
+        }
+        if DownloadsState.rows.length == 0: StatusPane {
+            text: "Очередь пуста. Главы и серии ставятся в очередь со страницы тайтла.";
+        }
+        if DownloadsState.rows.length > 0: ListView {
+            vertical-stretch: 1;
+            for row[i] in DownloadsState.rows: Rectangle {
+                height: 72px;
+                Card {
+                    y: 4px;
+                    height: parent.height - 8px;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            Text { text: row.name; color: Theme.text; overflow: elide; }
+                            Text {
+                                text: row.status;
+                                font-size: Theme.font-small;
+                                color: row.failed ? Theme.danger : Theme.text-dim;
+                                overflow: elide;
+                            }
+                            ProgressIndicator { height: 4px; progress: row.progress; }
+                        }
+                        if row.can-pause: VerticalLayout {
+                            alignment: center;
+                            Btn { text: "Пауза"; clicked => { DownloadsState.pause(i); } }
+                        }
+                        if row.can-resume: VerticalLayout {
+                            alignment: center;
+                            Btn { text: "Продолжить"; kind: BtnKind.primary; clicked => { DownloadsState.resume(i); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Btn { text: "Удалить"; kind: BtnKind.danger; clicked => { DownloadsState.remove(i); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

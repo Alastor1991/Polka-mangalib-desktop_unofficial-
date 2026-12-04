@@ -1,0 +1,166 @@
+// Главное окно Полки: боковая панель разделов, экран раздела, всплывающее сообщение.
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Toast, Icon } from "widgets.slint";
+import { CatalogScreen, CatalogState } from "screens/catalog.slint";
+import { TitleScreen, TitleState } from "screens/title.slint";
+import { ReaderScreen, ReaderState } from "screens/reader.slint";
+import { LibraryScreen, LibraryState } from "screens/library.slint";
+import { DownloadsScreen, DownloadsState } from "screens/downloads.slint";
+import { SettingsScreen, SettingsState } from "screens/settings.slint";
+import { RanobeScreen, RanobeState } from "screens/ranobe.slint";
+import { RichBlock } from "rich.slint";
+
+export { Theme, CatalogState, TitleState, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock }
+
+export enum Screen { catalog, library, downloads, settings, title, reader, ranobe }
+
+export global Nav {
+    in property <Screen> screen: Screen.catalog;
+    // Раздел боковой панели, который подсвечен (экран тайтла открыт из него).
+    in property <Screen> section: Screen.catalog;
+    in property <string> user;
+    in property <string> toast;
+    in property <int> downloads-active;
+    callback go(Screen);
+    callback close-toast();
+}
+
+component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> selected;
+    in property <string> badge;
+    callback clicked();
+    height: 40px;
+    border-radius: Theme.radius;
+    background: selected ? Theme.accent-soft : touch.has-hover ? Theme.surface-2 : transparent;
+    accessible-role: tab;
+    accessible-label: label;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; tint: root.selected ? Theme.accent : Theme.text-dim; }
+        }
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.accent : Theme.text;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.badge != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                width: max(18px, b.preferred-width + 10px);
+                border-radius: 9px;
+                background: Theme.accent;
+                b := Text { text: root.badge; color: Theme.on-accent; font-size: 11px; font-weight: 700; }
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Полка";
+    icon: @image-url("../../../packaging/polka.svg");
+    preferred-width: 1280px;
+    preferred-height: 840px;
+    min-width: 760px;
+    min-height: 520px;
+    background: Theme.bg;
+    default-font-size: Theme.font-body;
+
+    init => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
+    property <bool> dark: Theme.dark;
+    changed dark => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
+
+    property <bool> fullscreen-reader: Nav.screen == Screen.reader || Nav.screen == Screen.ranobe;
+
+    HorizontalLayout {
+        if !fullscreen-reader: Rectangle {
+            width: 216px;
+            background: Theme.surface;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 4px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    height: 48px;
+                    Text {
+                        text: "Полка";
+                        font-size: 22px;
+                        font-weight: 700;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+                NavItem {
+                    icon: @image-url("icons/catalog.svg");
+                    label: "Каталог";
+                    selected: Nav.section == Screen.catalog;
+                    clicked => { Nav.go(Screen.catalog); }
+                }
+                NavItem {
+                    icon: @image-url("icons/library.svg");
+                    label: "Библиотека";
+                    selected: Nav.section == Screen.library;
+                    clicked => { Nav.go(Screen.library); }
+                }
+                NavItem {
+                    icon: @image-url("icons/download.svg");
+                    label: "Загрузки";
+                    badge: Nav.downloads-active > 0 ? Nav.downloads-active : "";
+                    selected: Nav.section == Screen.downloads;
+                    clicked => { Nav.go(Screen.downloads); }
+                }
+                Rectangle { vertical-stretch: 1; }
+                NavItem {
+                    icon: @image-url("icons/settings.svg");
+                    label: "Настройки";
+                    selected: Nav.section == Screen.settings;
+                    clicked => { Nav.go(Screen.settings); }
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    height: 28px;
+                    Text {
+                        text: Nav.user;
+                        color: Theme.text-dim;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        if !fullscreen-reader: Rectangle { width: 1px; background: Theme.border; }
+        Rectangle {
+            horizontal-stretch: 1;
+            if Nav.screen == Screen.catalog: CatalogScreen {}
+            if Nav.screen == Screen.library: LibraryScreen {}
+            if Nav.screen == Screen.downloads: DownloadsScreen {}
+            if Nav.screen == Screen.settings: SettingsScreen {}
+            if Nav.screen == Screen.title: TitleScreen {}
+            if Nav.screen == Screen.reader: ReaderScreen {}
+            if Nav.screen == Screen.ranobe: RanobeScreen {}
+            if Nav.toast != "": Toast {
+                x: 16px;
+                y: parent.height - self.height - 16px;
+                width: min(parent.width - 32px, 720px);
+                text: Nav.toast;
+                close => { Nav.close-toast(); }
+            }
+        }
+    }
+}
