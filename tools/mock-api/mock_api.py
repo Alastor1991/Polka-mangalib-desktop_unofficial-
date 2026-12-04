@@ -165,8 +165,6 @@ def extras_get(path):
         return [rv(1, "Лучшее, что читал в этом году", "positive", "Положительный", 10, long, "mangafan", kind=("full", "Рецензия")),
                 rv(2, "Неплохо, но затянуто", "neutral", "Нейтральный", 6, "Начало бодрое, середина провисает. Финал пока не понятен."),
                 rv(3, "Мой отзыв", "negative", "Отрицательный", 4, "Не моё: слишком много флешбэков.", "tester", 101)]
-    if re.search(r"^/api/(manga|anime)/[^/]+/bookmark", path):
-        return {}
     m = re.search(r"^/api/branches/(\d+)", path)
     if m:
         return json.loads(load("branches.json"))["data"]
@@ -229,6 +227,10 @@ class H(http.server.BaseHTTPRequestHandler):
         feed = feed_get(self.path, site, bool(self.headers.get("Authorization")))
         if feed is not None:
             self.send(200, json.dumps(feed).encode(), "application/json")
+            return
+        if re.search(r"^/api/(manga|anime)/[^/]+/bookmark", self.path):
+            # Тайтла нет в закладках.
+            self.send(200, b'{"data": null}', "application/json")
             return
         data = extras_get(self.path)
         if data is not None:
