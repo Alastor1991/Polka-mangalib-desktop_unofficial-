@@ -58,7 +58,8 @@ fn print_help() {
          polka doctor               проверить доступ к API, картинкам и видео\n\
          polka download <сайт> <slug> [от-до]  скачать главы или серии\n\
          \x20                          сайты: mangalib, slashlib, ranobelib, hentailib, animelib\n\
-         polka export-epub <slug> <файл.epub>  собрать книгу из скачанных глав ранобэ\n\
+         polka export-epub <slug|id|адрес> <файл.epub> [--branch <id>]\n\
+         \x20                          собрать книгу из скачанных глав ранобэ\n\
          polka dev-get <сайт> <путь> [ключ=значение…]  сырой ответ API, для отладки\n\n\
          Переменные окружения:\n  \
          POLKA_INTERFACE  сетевой интерфейс для запросов (например enp4s0)\n  \

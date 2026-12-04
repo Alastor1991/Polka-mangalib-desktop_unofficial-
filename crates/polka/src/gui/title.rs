@@ -456,16 +456,31 @@ fn export(app: &mut App) {
     let name = page.data.details.short.display_name().to_string();
     let out_dir = app.core.library.root().join("export");
     if view.site.is_ranobe() {
-        let (db, lib, slug) = (app.core.db.clone(), app.core.library.clone(), view.slug.clone());
+        if page.epub_chapters() == 0 {
+            app.toast("Сначала скачайте главы: EPUB собирается из скачанного.");
+            return;
+        }
+        let (db, lib, slug, branch) = (
+            app.core.db.clone(),
+            app.core.library.clone(),
+            view.slug.clone(),
+            page.branch,
+        );
         let file = out_dir.join(format!("{}.epub", library::safe(&name)));
         set_busy(app, Some("Собираю EPUB…"));
         spawn_blocking(
             move || {
-                polka_core::epub::export_downloaded(&db, &lib, &slug, &file)
-                    .map(|_| file)
+                polka_core::epub::export_downloaded_branch(&db, &lib, &slug, branch, &file)
+                    .map(|report| (file, report.skipped_images))
                     .map_err(|e| format!("{e:#}"))
             },
-            exported,
+            |app, result| {
+                let skipped = result.as_ref().map_or(0, |(_, n)| *n);
+                exported(app, result.map(|(file, _)| file));
+                if skipped > 0 {
+                    app.toast(format!("EPUB собран без {skipped} иллюстраций: их не удалось скачать."));
+                }
+            },
         );
         return;
     }

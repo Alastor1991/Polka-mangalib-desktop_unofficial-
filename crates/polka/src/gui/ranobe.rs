@@ -26,16 +26,9 @@ pub struct Ranobe {
     error: Option<String>,
     /// Абзац, к которому прокрутить, когда придёт текст из сети.
     resume: Option<u32>,
-    /// Номер открытой главы и их число: для кнопок соседних глав.
-    index: usize,
-    count: usize,
     offline: bool,
     /// Номер открытия главы: ответы о прежней главе отбрасываются.
     generation: u64,
-    liked: bool,
-    likes: u64,
-    /// Лайк в пути: второй запрос вернул бы его обратно.
-    like_pending: bool,
     jump_serial: i32,
     /// Абзац, который сейчас у верхней трети экрана.
     paragraph: Option<u32>,
@@ -74,16 +67,19 @@ pub fn wire(ui: &AppWindow) {
     s.on_next_chapter(|| app_do(|app| go_chapter(app, 1)));
     s.on_prev_chapter(|| app_do(|app| go_chapter(app, -1)));
     s.on_font_step(|delta| app_do(move |app| font_step(app, delta)));
-    s.on_retry(|| app_do(load_chapter));
+    s.on_retry(|| {
+        app_do(|app| {
+            let Some(r) = &mut app.ranobe else { return };
+            let (source, resume) = r.session.retry(&app.core);
+            show_chapter(app, source, resume);
+        })
+    });
     s.on_like(|| app_do(like));
     s.on_comments(|| {
         app_do(|app| {
             let Some(r) = &app.ranobe else { return };
             let Some(text) = r.text() else { return };
-            let target = libsocial::comments::Target::Chapter {
-                chapter_id: text.id,
-                page: None,
-            };
+            let target = r.session.chapter_comments();
             let (title_id, heading) = (r.title_id, format!("Комментарии · {}", text.title()));
             super::comments::open(app, Site::RanobeLib, target, Some(title_id), heading);
         })
@@ -114,7 +110,7 @@ pub fn wire(ui: &AppWindow) {
 /// Открывает читалку ранобэ с выбранной главы.
 pub fn open(app: &mut App, start: ReaderStart) {
     app.close_reader();
-    let (index, count, offline) = (start.index, start.chapters.len(), start.offline);
+    let offline = start.offline;
     let (title, title_id) = (start.title.clone(), start.title_id);
     let Some(session) = RanobeSession::new(start) else {
         app.toast("Эту главу не получается открыть");
@@ -131,13 +127,8 @@ pub fn open(app: &mut App, start: ReaderStart) {
         loading: false,
         error: None,
         resume: None,
-        index,
-        count,
         offline,
         generation: 0,
-        liked: false,
-        likes: 0,
-        like_pending: false,
         jump_serial: 0,
         paragraph: None,
     });
@@ -166,10 +157,13 @@ fn show_chapter(app: &mut App, source: Source, resume: Option<u32>) {
     r.loading = false;
     r.resume = None;
     r.paragraph = None;
-    r.like_pending = false;
     r.doc = RichDoc::default();
     match source {
         Source::Ready => {
+            // Лайк скачанной главы знает только сервер: спрашиваем, если есть сеть.
+            if !r.offline {
+                fetch(app);
+            }
             build(app, resume);
             return;
         }
@@ -177,6 +171,18 @@ fn show_chapter(app: &mut App, source: Source, resume: Option<u32>) {
         Source::Remote => {
             r.loading = true;
             r.resume = resume;
+            fetch(app);
+        }
+    }
+    push(app);
+    scroll_to(app, None);
+}
+
+/// Запрашивает главу с сервера: текст для сетевой главы, лайк для скачанной.
+fn fetch(app: &mut App) {
+    let Some(r) = &mut app.ranobe else { return };
+    {
+        {
             let generation = r.generation;
             let (ticket, future) = r.session.fetch_chapter(&app.core);
             spawn(
@@ -186,24 +192,26 @@ fn show_chapter(app: &mut App, source: Source, resume: Option<u32>) {
                     if r.generation != generation {
                         return;
                     }
-                    r.loading = false;
+                    let had_text = r.session.text().is_some();
                     match result {
                         Ok(chapter) => {
-                            if r.session.take_chapter(ticket, chapter) {
+                            if r.session.take_chapter(ticket, chapter) && !had_text {
+                                r.loading = false;
                                 let resume = r.resume.take();
                                 build(app, resume);
                                 return;
                             }
                         }
-                        Err(e) => r.error = Some(format!("Глава не загрузилась: {e}")),
+                        // Ошибка запроса скачанной главы (за лайком) читать не мешает.
+                        Err(e) if r.loading => r.error = Some(format!("Глава не загрузилась: {e}")),
+                        Err(_) => {}
                     }
+                    r.loading = false;
                     push(app);
                 },
             );
         }
     }
-    push(app);
-    scroll_to(app, None);
 }
 
 /// Текст главы готов: строим разметку и прокручиваем к сохранённому абзацу.
@@ -211,8 +219,6 @@ fn build(app: &mut App, resume: Option<u32>) {
     let Some(r) = &mut app.ranobe else { return };
     let Some(text) = r.session.text() else { return };
     r.doc = RichDoc::new(&text.doc, Site::RanobeLib);
-    r.liked = text.is_liked;
-    r.likes = text.likes_count;
     if text.paragraph_count() == 0 && text.doc.blocks.is_empty() {
         r.error = Some("В главе нет текста".into());
     }
@@ -275,12 +281,8 @@ fn record(app: &mut App, paragraph: u32) {
 
 fn go_chapter(app: &mut App, delta: isize) {
     let Some(r) = &mut app.ranobe else { return };
-    let Some(index) = r.index.checked_add_signed(delta).filter(|&i| i < r.count) else {
-        return;
-    };
     // `go` сам ставит в очередь место в прежней главе и открывает новую.
     if let Some((source, resume)) = r.session.go(&app.core, delta) {
-        r.index = index;
         show_chapter(app, source, resume);
     }
 }
@@ -307,34 +309,27 @@ fn like(app: &mut App) {
         return;
     }
     let Some(r) = &mut app.ranobe else { return };
-    let Some(chapter_id) = r.text().map(|t| t.id) else {
+    let Some(reactions) = r.session.reactions_mut() else {
         return;
     };
-    if r.like_pending || r.offline {
+    if !reactions.toggle_like() {
         return;
     }
-    let before = (r.liked, r.likes);
-    r.like_pending = true;
-    r.liked = !r.liked;
-    r.likes = if r.liked {
-        r.likes + 1
-    } else {
-        r.likes.saturating_sub(1)
-    };
-    let generation = r.generation;
+    let chapter_id = reactions.chapter_id;
     let client = app.core.client.clone();
     push(app);
     spawn(
         async move { client.like_chapter(chapter_id).await.map_err(|e| human_error(&e)) },
         move |app, result| {
-            let Some(r) = &mut app.ranobe else { return };
-            if r.generation != generation {
+            let Some(reactions) = app.ranobe.as_mut().and_then(|r| r.session.reactions_mut()) else {
                 return;
-            }
-            r.like_pending = false;
-            if let Err(e) = result {
-                (r.liked, r.likes) = before;
-                app.toast(format!("Спасибо не ушло: {e}"));
+            };
+            match result {
+                Ok(()) => reactions.like_saved(chapter_id),
+                Err(e) => {
+                    reactions.like_failed(chapter_id);
+                    app.toast(format!("Спасибо не ушло: {e}"));
+                }
             }
             push(app);
         },
@@ -368,19 +363,24 @@ fn push(app: &App) {
             .into(),
     );
     s.set_blocks(r.doc.rc());
-    s.set_has_prev(r.index > 0);
-    s.set_has_next(r.index + 1 < r.count);
+    s.set_has_prev(r.session.has_prev());
+    s.set_has_next(r.session.has_next());
     s.set_loading(r.loading);
     s.set_error(r.error.clone().unwrap_or_default().into());
-    s.set_can_like(!r.offline && r.text().is_some());
-    s.set_liked(r.liked);
-    s.set_likes(
-        if r.likes > 0 {
-            r.likes.to_string()
-        } else {
-            String::new()
+    match r.session.reactions().filter(|_| !r.offline) {
+        Some(x) => {
+            s.set_can_like(true);
+            s.set_liked(x.liked);
+            s.set_likes(
+                if x.likes > 0 {
+                    x.likes.to_string()
+                } else {
+                    String::new()
+                }
+                .into(),
+            );
         }
-        .into(),
-    );
+        None => s.set_can_like(false),
+    }
     push_counter(app);
 }
