@@ -305,7 +305,10 @@ fn write_cbz(series: &str, first: &ExportChapter, chapters: &[ExportChapter], tm
 
     let file = std::fs::File::create(tmp).with_context(|| format!("не создать {}", tmp.display()))?;
     let mut zip = zip::ZipWriter::new(file);
-    let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    // С возможностью `time` zip ставит записям текущее время, и одинаковые главы
+    // давали бы разные архивы. Время у CBZ постоянное, у EPUB дата правки своя.
+    let options = SimpleFileOptions::default().last_modified_time(zip::DateTime::default());
+    let stored = options.compression_method(zip::CompressionMethod::Stored);
     let number = if chapters.len() == 1 {
         first.number.clone()
     } else {
@@ -321,7 +324,7 @@ fn write_cbz(series: &str, first: &ExportChapter, chapters: &[ExportChapter], tm
         xml_escape(&first.volume),
         xml_escape(&number)
     );
-    zip.start_file("ComicInfo.xml", SimpleFileOptions::default())?;
+    zip.start_file("ComicInfo.xml", options)?;
     zip.write_all(info.as_bytes())?;
     for (ci, chapter) in chapters.iter().enumerate() {
         for (pi, page) in chapter_pages(&chapter.dir)?.iter().enumerate() {
@@ -330,7 +333,8 @@ fn write_cbz(series: &str, first: &ExportChapter, chapters: &[ExportChapter], tm
             std::io::copy(&mut std::fs::File::open(page)?, &mut zip)?;
         }
     }
-    zip.finish()?;
+    // На диск до переименования, как у EPUB.
+    zip.finish()?.sync_all()?;
     Ok(())
 }
 
@@ -427,6 +431,14 @@ mod tests {
             .map(|i| zip.by_index(i).unwrap().name().unwrap().to_string())
             .collect();
         assert_eq!(names, ["ComicInfo.xml", "0001-0001.jpg", "0001-0002.png"]);
+        // Время записей постоянное: тот же экспорт даёт тот же архив.
+        for i in 0..zip.len() {
+            assert_eq!(zip.by_index(i).unwrap().last_modified(), Some(zip::DateTime::default()));
+        }
+        drop(zip);
+        let first = std::fs::read(&out).unwrap();
+        export_cbz("Икс & Игрек", &chapters, &out).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), first);
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

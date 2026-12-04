@@ -20,4 +20,5 @@ toml = "1.1.8"
 zip = { version = "9.0.2", default-features = false, features = ["deflate", "time"] }
 
 [dev-dependencies]
+quick-xml = "0.41.0"
 wiremock = "0.6.5"

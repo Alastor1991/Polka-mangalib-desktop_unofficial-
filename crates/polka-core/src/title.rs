@@ -3,7 +3,7 @@
 //! загрузчика и экспорт. Интерфейс только рисует то, что здесь посчитано.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use libsocial::bookmarks::parse_timecode;
 use libsocial::models::{
@@ -606,6 +606,26 @@ impl TitlePage {
                 (volume, chapters.into_iter().map(|(_, c)| c).collect())
             })
             .collect()
+    }
+
+    /// Сколько глав выбранной ветки войдёт в EPUB: скачанные целиком главы ранобэ.
+    /// Для манги и аниме всегда нуль, у них свой экспорт.
+    pub fn epub_chapters(&self) -> usize {
+        if !self.site.is_ranobe() {
+            return 0;
+        }
+        self.chapters_asc()
+            .into_iter()
+            .filter_map(|chapter| self.downloads.get(&self.chapter_key_of(chapter)))
+            .filter(|row| row.state == DownloadState::Done && library::chapter_complete(Path::new(&row.path)))
+            .count()
+    }
+
+    /// Собирает EPUB из скачанных глав выбранной ветки, как CBZ из `export_plan`.
+    /// Пишет на диск синхронно: вызывать вне потока интерфейса.
+    pub fn export_epub(&self, core: &Core, out: &Path) -> anyhow::Result<crate::epub::ExportReport> {
+        anyhow::ensure!(self.site.is_ranobe(), "EPUB собирается только из ранобэ");
+        crate::epub::export_downloaded_branch(&core.db, &core.library, &self.slug, self.branch, out)
     }
 
     /// Глава по id перевода из закладки и ветка этого перевода.
@@ -1260,6 +1280,77 @@ mod tests {
             };
             assert_eq!(allows_offline(&error), allowed);
         }
+    }
+
+    #[tokio::test]
+    async fn epub_follows_selected_branch() {
+        let dir = temp_dir("epub-branch");
+        let core = Core::for_tests(&dir, "http://127.0.0.1:9/api");
+        let site = Site::RanobeLib;
+        let chapter = |n: u64| {
+            json!({
+                "id": n, "volume": "1", "number": n.to_string(), "item_number": n,
+                "branches": [
+                    {"id": 100 + n, "branch_id": 5, "teams": [], "restricted_view": {"is_open": true}},
+                    {"id": 200 + n, "branch_id": 9, "teams": [], "restricted_view": {"is_open": true}}
+                ],
+            })
+        };
+        let branch = |id| Branch {
+            id,
+            name: None,
+            teams: Vec::new(),
+            notify: false,
+            translation_quality_rating: None,
+        };
+        let data = TitleData {
+            details: serde_json::from_value(json!({"id": 7, "name": "X", "slug_url": "7--x"})).unwrap(),
+            chapters: serde_json::from_value(json!([chapter(1), chapter(2)])).unwrap(),
+            branches: vec![branch(5), branch(9)],
+            episodes: Vec::new(),
+            offline: false,
+        };
+        let mut page = TitlePage::new(&core, site, "7--x".into(), data);
+        assert_eq!(page.branch, Some(5));
+        core.db.upsert_title(&title_row(site, &page.data.details)).unwrap();
+        // Первая глава скачана в обеих ветках, вторая только в ветке 9.
+        for (index, branch) in [(0, 5), (0, 9), (1, 9)] {
+            let chapter = &page.data.chapters[index];
+            let job = Job::chapter_for(site, chapter, Some(branch));
+            let path = core.library.job_path(site, "7--x", &job);
+            std::fs::create_dir_all(&path).unwrap();
+            let item = chapter.branch(Some(branch)).unwrap().id;
+            let text = json!({"id": item, "volume": "1", "number": chapter.number, "content": "<p>текст</p>"});
+            std::fs::write(path.join(library::CHAPTER_MARKER), text.to_string()).unwrap();
+            let row = DownloadRow {
+                site,
+                slug: "7--x".into(),
+                item: job.item_key(),
+                label: chapter.title(),
+                sort: job.sort(),
+                state: DownloadState::Queued,
+                done: 0,
+                total: 0,
+                error: None,
+                path: path.to_string_lossy().into_owned(),
+                job: serde_json::to_string(&job).unwrap(),
+            };
+            core.db.enqueue(&row).unwrap();
+            core.db
+                .set_state(site, "7--x", &row.item, DownloadState::Done, None)
+                .unwrap();
+        }
+        page.refresh_local(&core);
+        assert!(page.export_plan().is_empty());
+        assert_eq!(page.epub_chapters(), 1);
+        let out = dir.join("book.epub");
+        let report = page.export_epub(&core, &out).unwrap();
+        assert_eq!((report.chapters, report.branch), (1, Some(5)));
+        page.branch = Some(9);
+        assert_eq!(page.epub_chapters(), 2);
+        let report = page.export_epub(&core, &out).unwrap();
+        assert_eq!((report.chapters, report.branch), (2, Some(9)));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

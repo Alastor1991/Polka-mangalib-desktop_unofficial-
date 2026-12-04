@@ -30,27 +30,23 @@ struct ChapterFile {
     number: f64,
 }
 
-/// Собирает все скачанные главы в порядке чтения, включая отдельные переводы.
-pub fn export_downloaded(db: &Db, library: &Library, slug: &str, out: &Path) -> Result<ExportReport> {
-    let site = Site::RanobeLib;
-    let title = db.title(site, slug)?.context("ранобэ нет в библиотеке")?;
+/// Скачанные целиком главы ранобэ всех веток.
+fn downloaded_chapters(db: &Db, slug: &str) -> Result<Vec<ChapterFile>> {
     let mut chapters = Vec::new();
-    let mut copies = HashMap::new();
-    for row in db.downloads_for(site, slug)? {
+    for row in db.downloads_for(Site::RanobeLib, slug)? {
         let dir = PathBuf::from(row.path);
         if row.state != DownloadState::Done || !chapter_complete(&dir) {
             continue;
         }
-        if let Job::RanobeChapter {
+        if let Ok(Job::RanobeChapter {
             chapter_id,
             branch_id,
             item_number,
             volume,
             number,
             ..
-        } = serde_json::from_str(&row.job)?
+        }) = serde_json::from_str(&row.job)
         {
-            *copies.entry(chapter_id).or_insert(0) += 1;
             chapters.push(ChapterFile {
                 dir,
                 chapter_id,
@@ -61,15 +57,84 @@ pub fn export_downloaded(db: &Db, library: &Library, slug: &str, out: &Path) -> 
             });
         }
     }
-    ensure!(!chapters.is_empty(), "нет скачанных целиком глав ранобэ");
+    Ok(chapters)
+}
+
+/// Находит скачанное ранобэ по тому, что ввёл человек: slug из адреса книги
+/// (`14841--novel`), только число из него или адрес страницы целиком. Ищет в базе,
+/// сеть не нужна. Число нужно потому, что название в slug сайт иногда меняет, а
+/// загрузки остаются под прежним.
+pub fn find_downloaded(db: &Db, query: &str) -> Result<String> {
+    let query = query.trim();
+    let query = if query.contains("://") {
+        let path = query.split(['?', '#']).next().unwrap_or(query).trim_end_matches('/');
+        path.rsplit('/').next().unwrap_or(path)
+    } else {
+        query
+    };
+    let titles: Vec<_> = db
+        .library()?
+        .into_iter()
+        .filter(|t| t.site == Site::RanobeLib)
+        .collect();
+    if let Some(title) = titles.iter().find(|t| t.slug == query) {
+        return Ok(title.slug.clone());
+    }
+    let number = query.split("--").next().unwrap_or(query);
+    if let Ok(id) = number.parse::<u64>()
+        && let Some(title) = titles
+            .iter()
+            .find(|t| t.title_id == id || t.slug.split("--").next() == Some(number))
+    {
+        return Ok(title.slug.clone());
+    }
+    anyhow::bail!(
+        "ранобэ «{query}» нет среди скачанного. Укажите slug из адреса книги (например 14841--novel) или только число из него"
+    )
+}
+
+/// Ветки перевода со скачанными целиком главами и число глав в каждой. Первой идёт
+/// ветка, в которой глав больше всего. `None` – глава без ветки (`branch_id` у тайтла
+/// `null`).
+pub fn downloaded_branches(db: &Db, slug: &str) -> Result<Vec<(Option<u64>, usize)>> {
+    let mut counts: HashMap<Option<u64>, usize> = HashMap::new();
+    for chapter in downloaded_chapters(db, slug)? {
+        *counts.entry(chapter.branch).or_default() += 1;
+    }
+    let mut branches: Vec<_> = counts.into_iter().collect();
+    branches.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    Ok(branches)
+}
+
+/// Собирает книгу из скачанных глав одной ветки перевода, как CBZ: у каждой главы в
+/// книге один перевод. `branch` – выбранная ветка (`TitlePage::branch`). С `None`
+/// берётся ветка, в которой скачано больше всего глав: у тайтла с одной веткой это
+/// она и есть.
+pub fn export_downloaded_branch(
+    db: &Db,
+    library: &Library,
+    slug: &str,
+    branch: Option<u64>,
+    out: &Path,
+) -> Result<ExportReport> {
+    let site = Site::RanobeLib;
+    let title = db.title(site, slug)?.context("ранобэ нет в библиотеке")?;
+    let all = downloaded_chapters(db, slug)?;
+    ensure!(!all.is_empty(), "нет скачанных целиком глав ранобэ");
+    let branch = match branch {
+        Some(id) => Some(id),
+        None => downloaded_branches(db, slug)?.first().and_then(|(id, _)| *id),
+    };
+    let mut chapters: Vec<ChapterFile> = all.into_iter().filter(|c| c.branch == branch).collect();
+    ensure!(!chapters.is_empty(), "в выбранном переводе нет скачанных целиком глав");
     if chapters.iter().all(|c| c.item_number.is_some()) {
-        chapters.sort_by_key(|c| (c.item_number, c.chapter_id, c.branch));
+        chapters.sort_by_key(|c| (c.item_number, c.chapter_id));
     } else {
         chapters.sort_by(|a, b| {
             a.volume
                 .total_cmp(&b.volume)
                 .then(a.number.total_cmp(&b.number))
-                .then((a.chapter_id, a.branch).cmp(&(b.chapter_id, b.branch)))
+                .then(a.chapter_id.cmp(&b.chapter_id))
         });
     }
     ensure!(
@@ -97,13 +162,7 @@ pub fn export_downloaded(db: &Db, library: &Library, slug: &str, out: &Path) -> 
             let local =
                 local_chapter(&chapter.dir).with_context(|| format!("не прочитать главу {}", chapter.dir.display()))?;
             let id = format!("chapter-{}", i + 1);
-            let mut title = local.chapter.title();
-            if copies[&chapter.chapter_id] > 1 {
-                title.push_str(&match chapter.branch {
-                    Some(b) => format!(" (ветка {b})"),
-                    None => " (основной перевод)".into(),
-                });
-            }
+            let title = local.chapter.title();
             // Картинка, которой нет на диске или которая не читается, в книгу не
             // попадает. Рендер пропускает картинки без файла в книге.
             let mut images = HashMap::new();
@@ -136,6 +195,7 @@ pub fn export_downloaded(db: &Db, library: &Library, slug: &str, out: &Path) -> 
         Ok(ExportReport {
             chapters: chapters.len(),
             skipped_images,
+            branch,
         })
     })();
     if result.is_err() {
@@ -151,6 +211,8 @@ pub struct ExportReport {
     /// Иллюстрации, которых нет на диске или которые не читаются как картинка. Их
     /// в книге нет, оболочка может об этом предупредить.
     pub skipped_images: usize,
+    /// Ветка перевода, из которой собрана книга.
+    pub branch: Option<u64>,
 }
 
 struct Book {
@@ -420,10 +482,21 @@ mod tests {
         }
 
         fn add(&self, id: u64, order: Option<u64>, state: DownloadState, data: Value) -> PathBuf {
+            self.add_in(None, id, order, state, data)
+        }
+
+        fn add_in(
+            &self,
+            branch: Option<u64>,
+            id: u64,
+            order: Option<u64>,
+            state: DownloadState,
+            data: Value,
+        ) -> PathBuf {
             let job = Job::RanobeChapter {
                 chapter_id: id,
-                branch_id: None,
-                item_id: Some(id),
+                branch_id: branch,
+                item_id: data["id"].as_u64(),
                 volume: data["volume"].as_str().unwrap().into(),
                 number: data["number"].as_str().unwrap().into(),
                 item_number: order,
@@ -451,7 +524,11 @@ mod tests {
         }
 
         fn export(&self) -> Result<ExportReport> {
-            export_downloaded(&self.db, &self.files, SLUG, &self.out)
+            self.export_branch(None)
+        }
+
+        fn export_branch(&self, branch: Option<u64>) -> Result<ExportReport> {
+            export_downloaded_branch(&self.db, &self.files, SLUG, branch, &self.out)
         }
     }
 
@@ -548,7 +625,8 @@ mod tests {
             report,
             ExportReport {
                 chapters: 1,
-                skipped_images: 2
+                skipped_images: 2,
+                branch: None,
             }
         );
         let mut zip = zip::ZipArchive::new(File::open(&test.out).unwrap()).unwrap();
@@ -603,6 +681,168 @@ mod tests {
         let chapter = entry(&mut zip, "chapter-1.xhtml");
         assert_eq!(chapter.matches("<img").count(), 1);
         assert!(chapter.find("Вторая").unwrap() < chapter.find("<img").unwrap());
+    }
+
+    /// Проверяет, что документ – правильный XML: один корень, теги закрыты по порядку,
+    /// атрибуты разбираются, а ссылки только на встроенные сущности XML (`&nbsp;` без
+    /// DTD уже ошибка).
+    fn assert_well_formed(name: &str, text: &str) {
+        use quick_xml::events::{BytesStart, Event};
+
+        fn attributes(name: &str, tag: &BytesStart) {
+            let mut attributes = tag.attributes();
+            attributes.with_checks(true);
+            for attribute in attributes {
+                let attribute = attribute.unwrap_or_else(|e| panic!("{name}: {e}"));
+                attribute
+                    .normalized_value(quick_xml::XmlVersion::Explicit1_0)
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            }
+        }
+
+        let mut reader = quick_xml::Reader::from_str(text);
+        let (mut depth, mut roots) = (0i32, 0);
+        loop {
+            match reader.read_event() {
+                Ok(Event::Start(tag)) => {
+                    roots += i32::from(depth == 0);
+                    depth += 1;
+                    attributes(name, &tag);
+                }
+                Ok(Event::Empty(tag)) => {
+                    roots += i32::from(depth == 0);
+                    attributes(name, &tag);
+                }
+                Ok(Event::End(_)) => depth -= 1,
+                Ok(Event::GeneralRef(entity)) => {
+                    let entity = entity.decode().unwrap();
+                    assert!(
+                        matches!(&*entity, "amp" | "lt" | "gt" | "quot" | "apos") || entity.starts_with('#'),
+                        "{name}: &{entity};"
+                    );
+                }
+                Ok(Event::Eof) => break,
+                Err(e) => panic!("{name}: {e} в позиции {}", reader.error_position()),
+                Ok(_) => {}
+            }
+        }
+        assert_eq!((depth, roots), (0, 1), "{name}");
+    }
+
+    #[test]
+    fn every_document_in_book_is_well_formed_xml() {
+        // Сама проверка ловит то, что должна.
+        for broken in [
+            "<p>&nbsp;</p>",
+            "<a><b></a></b>",
+            "<p>",
+            "<p a='1' a='2'/>",
+            "<a/><b/>",
+            "<p>&</p>",
+        ] {
+            assert!(
+                std::panic::catch_unwind(|| assert_well_formed("проверка", broken)).is_err(),
+                "{broken}"
+            );
+        }
+        let test = LibraryBook::new("xml");
+        let html = concat!(
+            "<p>Ссылка <a href='/ru/help?a=1&amp;b=2'>&lt;сюда&gt;</a> и \"кавычки\" \u{1}</p>",
+            "<blockquote><p>Цитата</p></blockquote>",
+            "<img src='/есть.png'/><img src='/нет.png'/>",
+        );
+        let dir = test.add(
+            1,
+            Some(1),
+            DownloadState::Done,
+            json!({"id":1,"volume":"1","number":"1","name":"Глава <1> & \"2\"","content":html}),
+        );
+        fs::write(dir.join("0001.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        let doc = json!({"type":"doc","content":[
+            {"type":"heading","attrs":{"level":9},"content":[{"type":"text","text":"Заголовок & co"}]},
+            {"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[
+                {"type":"text","text":"пункт","marks":[{"type":"bold"},{"type":"link","attrs":{"href":"https://example.org/?q=1&x=<2>"}}]}
+            ]}]}]},
+            {"type":"spoilerBlock","attrs":{"visibleText":"Тайна & ответ"},"content":[{"type":"paragraph","content":[{"type":"hardBreak"}]}]},
+            {"type":"horizontalRule"}
+        ]});
+        test.add(
+            2,
+            Some(2),
+            DownloadState::Done,
+            json!({"id":2,"volume":"1","number":"2","content":doc}),
+        );
+        fs::write(test.files.cover_path(SITE, SLUG), b"\xFF\xD8\xFF\xE0").unwrap();
+        assert_eq!(test.export().unwrap().skipped_images, 1);
+        let mut zip = zip::ZipArchive::new(File::open(&test.out).unwrap()).unwrap();
+        let names: Vec<String> = zip.file_names().map(|n| n.unwrap().to_string()).collect();
+        let xml: Vec<&String> = names
+            .iter()
+            .filter(|n| n.ends_with(".xhtml") || n.ends_with(".opf") || n.ends_with(".xml"))
+            .collect();
+        assert_eq!(xml.len(), 6, "{names:?}");
+        for name in xml {
+            assert_well_formed(name, &entry(&mut zip, name));
+        }
+        // Адрес книги – страница сайта, а не путь API.
+        assert!(entry(&mut zip, "content.opf").contains("https://ranobelib.me/ru/book/42--kniga"));
+    }
+
+    #[test]
+    fn book_follows_one_translation_per_chapter() {
+        let test = LibraryBook::new("branches");
+        let chapter = |id: u64, text: &str| json!({"id":id,"volume":"1","number":id.to_string(),"content":format!("<p>{text}</p>")});
+        test.add_in(Some(5), 1, Some(1), DownloadState::Done, chapter(1, "Первая, ветка 5"));
+        test.add_in(Some(9), 1, Some(1), DownloadState::Done, chapter(1, "Первая, ветка 9"));
+        test.add_in(Some(5), 2, Some(2), DownloadState::Done, chapter(2, "Вторая, ветка 5"));
+        assert_eq!(
+            downloaded_branches(&test.db, SLUG).unwrap(),
+            [(Some(5), 2), (Some(9), 1)]
+        );
+        let book = |test: &LibraryBook| {
+            let mut zip = zip::ZipArchive::new(File::open(&test.out).unwrap()).unwrap();
+            let names: Vec<String> = zip.file_names().map(|n| n.unwrap().to_string()).collect();
+            let mut text = entry(&mut zip, "nav.xhtml");
+            for name in names.iter().filter(|n| n.starts_with("chapter-")) {
+                text += &entry(&mut zip, name);
+            }
+            text
+        };
+        // Без выбора – ветка, где скачано больше глав.
+        let report = test.export().unwrap();
+        assert_eq!((report.chapters, report.branch), (2, Some(5)));
+        let text = book(&test);
+        assert!(text.contains("Первая, ветка 5") && text.contains("Вторая, ветка 5"));
+        assert!(!text.contains("ветка 9") && !text.contains("(ветка"));
+        // Выбранная ветка: только её главы.
+        let report = test.export_branch(Some(9)).unwrap();
+        assert_eq!((report.chapters, report.branch), (1, Some(9)));
+        let text = book(&test);
+        assert!(text.contains("Первая, ветка 9") && !text.contains("ветка 5"));
+        let err = test.export_branch(Some(77)).unwrap_err();
+        assert!(format!("{err:#}").contains("в выбранном переводе нет"));
+    }
+
+    #[test]
+    fn downloaded_book_is_found_by_number_or_address() {
+        let test = LibraryBook::new("find");
+        test.add(1, None, DownloadState::Done, json!({"id":1,"volume":"1","number":"1"}));
+        for query in [
+            SLUG,
+            "42",
+            " 42--staroe-nazvanie ",
+            "https://ranobelib.me/ru/book/42--kniga?section=chapters",
+            "https://ranobelib.me/ru/42--kniga/read/v1/c1/",
+        ] {
+            let found = find_downloaded(&test.db, query);
+            if query.ends_with("/c1/") {
+                assert!(found.is_err(), "{query}");
+            } else {
+                assert_eq!(found.unwrap(), SLUG, "{query}");
+            }
+        }
+        let err = find_downloaded(&test.db, "43").unwrap_err();
+        assert!(format!("{err:#}").contains("нет среди скачанного"));
     }
 
     #[test]
