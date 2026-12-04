@@ -140,7 +140,7 @@ export global Theme {
     out property <color> sheet: tone ? paper : dark ? scheme.surface-container-low : scheme.surface;
     // Контейнер раздела на листе: в тёмном «Экспрессиве» на полступени светлее
     // обычного, иначе он сливается с листом; в «Скринтоне» это панель манги.
-    out property <color> panel: tone ? paper-light : dark ? scheme.surface-container.mix(scheme.surface-container-high, 0.55) : scheme.surface-container-low;
+    out property <color> panel: tone ? paper-light : dark ? scheme.surface-container.mix(scheme.surface-container-high, 0.2) : scheme.surface-container-low;
 
     // --- Шрифты ---
     // Заголовки, крупные цифры, кнопки.

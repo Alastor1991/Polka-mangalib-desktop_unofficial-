@@ -287,7 +287,7 @@ export component Cover inherits Rectangle {
         source: root.source;
         image-fit: cover;
     }
-    if Theme.tone: Rectangle { border-width: Theme.stroke; border-color: Theme.ink; }
+    if Theme.tone: Rectangle { border-width: Theme.dark ? 2px : Theme.stroke; border-color: Theme.dark ? Theme.ink.transparentize(30%) : Theme.ink; }
 }
 
 // Тайтл в сетке: каталог, библиотека, ленты.
@@ -319,8 +319,8 @@ export component TitleCard inherits Rectangle {
             // Тень обложки. В «Скринтоне» это растр со сдвигом, при наведении
             // он отходит дальше, будто обложку приподняли над страницей.
             if Theme.tone: Rectangle {
-                x: root.hover ? 11px : 8px;
-                y: root.hover ? 11px : 8px;
+                x: root.hover ? 9px : 6px;
+                y: root.hover ? 9px : 6px;
                 width: parent.width;
                 height: parent.height;
                 Halftone { ink: Theme.halftone-shadow; density: Theme.halftone-shadow-density; fine: true; }
@@ -331,8 +331,8 @@ export component TitleCard inherits Rectangle {
                 y: root.hover ? -4px : 0px;
                 border-radius: Theme.radius-cover;
                 background: Theme.surface-2;
-                drop-shadow-offset-y: root.hover ? 10px : 3px;
-                drop-shadow-blur: root.hover ? 24px : 8px;
+                drop-shadow-offset-y: root.hover ? 6px : 3px;
+                drop-shadow-blur: root.hover ? 14px : 8px;
                 drop-shadow-color: Theme.elevation;
             }
             Cover {
@@ -361,9 +361,6 @@ export component TitleCard inherits Rectangle {
         }
         Text {
             text: root.data.name;
-            // Две строки под название всегда, чтобы подписи в ряду стояли на одной линии.
-            height: 38px;
-            vertical-alignment: top;
             font-size: 14px;
             font-weight: 600;
             color: root.hover && !Theme.tone ? Theme.accent : Theme.text;
@@ -502,7 +499,7 @@ export component Heading inherits Rectangle {
         text: Theme.label(root.text);
         height: parent.height;
         font-family: Theme.font-display;
-        font-size: Theme.tone ? 21px : 22px;
+        font-size: Theme.tone ? 21px : 28px;
         font-weight: Theme.tone ? 800 : 800;
         color: Theme.text;
         vertical-alignment: root.vertical-alignment;
@@ -790,26 +787,26 @@ export component RowList inherits Flickable {
 
 // Лента тайтлов. На краю колесо снова прокручивает всю страницу.
 // Кнопка листания карусели: круг с мягкой тенью или печатный квадрат.
-component StripArrow inherits Rectangle {
+export component StripArrow inherits Rectangle {
     in property <string> glyph;
     callback clicked();
     border-radius: Theme.tone ? 0px : 22px;
     width: Theme.tone ? 44px : 48px;
     height: self.width;
-    background: Theme.tone ? Theme.paper : Theme.dark ? Theme.scheme.primary-container : Theme.scheme.primary;
+    background: Theme.tone ? Theme.paper : Theme.selected-bg;
     border-width: Theme.tone ? Theme.stroke : 0px;
     border-color: Theme.ink;
     drop-shadow-offset-x: Theme.tone ? 4px : 0px;
     drop-shadow-offset-y: 4px;
     drop-shadow-blur: Theme.tone ? 0px : 12px;
-    drop-shadow-color: Theme.tone ? (Theme.dark ? Theme.red : Theme.ink) : Theme.elevation;
+    drop-shadow-color: Theme.tone ? (touch.has-hover ? Theme.red : Theme.dark ? #000000 : Theme.ink) : Theme.elevation;
     accessible-role: button;
     accessible-action-default => { clicked(); }
     Text {
         text: root.glyph;
         font-size: 24px;
         font-weight: 700;
-        color: Theme.tone ? Theme.ink : Theme.dark ? Theme.scheme.on-primary-container : Theme.scheme.on-primary;
+        color: Theme.tone ? Theme.ink : Theme.selected-fg;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -822,8 +819,13 @@ export component CardStrip inherits Rectangle {
     in property <[TitleCardData]> items;
     callback open(int);
     out property <length> bleed: 16px;
-    // Цвет подложки под каруселью: в него уходит затухание у правого края.
-    in property <color> fade: transparent;
+    // Стрелки поверх обложек. Экран может выключить их и поставить свои в
+    // шапку раздела, вызывая `prev()` и `next()`.
+    in property <bool> overlay-arrows: true;
+    out property <bool> can-prev: strip.content-x < 0px;
+    out property <bool> can-next: strip.content-width + strip.content-x > strip.width;
+    public function prev() { self.shift(self.step); }
+    public function next() { self.shift(-self.step); }
     height: Theme.card-height + 2 * bleed;
     property <length> step: Theme.card-width + 20px;
     function shift(delta: length) {
@@ -837,6 +839,9 @@ export component CardStrip inherits Rectangle {
             reject
         }
         strip := Flickable {
+            // Справа лента обрезается с тем же запасом, что слева от первой обложки.
+            x: 0px;
+            width: parent.width - root.bleed;
             content-width: max(self.width, root.items.length * root.step - 20px + 2 * root.bleed);
             content-height: self.height;
             interactive: false;
@@ -848,16 +853,12 @@ export component CardStrip inherits Rectangle {
             }
         }
     }
-    if strip.content-width + strip.content-x > strip.width: Rectangle {
-        x: parent.width - self.width; width: 56px;
-        background: @linear-gradient(90deg, root.fade.transparentize(100%) 0%, root.fade 85%);
-    }
-    if strip.content-x < 0px: StripArrow {
+    if root.overlay-arrows && strip.content-x < 0px: StripArrow {
         x: root.bleed + 8px; y: root.bleed + (Theme.card-cover-height - self.height) / 2;
         glyph: "‹"; accessible-label: "Листать влево";
         clicked => { root.shift(root.step); }
     }
-    if strip.content-width + strip.content-x > strip.width: StripArrow {
+    if root.overlay-arrows && strip.content-width + strip.content-x > strip.width: StripArrow {
         x: parent.width - self.width - root.bleed - 8px; y: root.bleed + (Theme.card-cover-height - self.height) / 2;
         glyph: "›"; accessible-label: "Листать вправо";
         clicked => { root.shift(-root.step); }

@@ -1,9 +1,8 @@
 """Рисует плитки растра: одна точка на прозрачной плитке.
 
 halftone.png (8×8, точка радиусом 2,6) идёт на крупный растр, halftone-fine.png
-(6×6, точка радиусом 1,5) на растровые тени: в полосу тени шириной 8 px
-помещается полторы строки точек, и она читается как скринтон, а не как пунктир
-или муар.
+(4×4, точка радиусом 1,35) на растровые тени: точки почти смыкаются, и
+полоса тени читается как плотный тон, а не как пунктир или перфорация.
 """
 
 import struct
@@ -34,4 +33,4 @@ def tile(size, radius):
 if __name__ == "__main__":
     out = Path(__file__).resolve().parents[2] / "crates/polka/ui/textures"
     (out / "halftone.png").write_bytes(tile(8, 2.6))
-    (out / "halftone-fine.png").write_bytes(tile(6, 1.5))
+    (out / "halftone-fine.png").write_bytes(tile(4, 1.35))
