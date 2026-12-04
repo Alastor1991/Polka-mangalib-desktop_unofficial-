@@ -99,6 +99,8 @@ export component AppWindow inherits Window {
         if !fullscreen-reader: Rectangle {
             width: Theme.nav-width;
             background: Theme.rail-bg;
+            // В ночной печати панель отделена от листа линией белой туши.
+            if Theme.tone && Theme.dark: Rectangle { x: parent.width - 2px; width: 2px; background: Theme.ink; }
             // Главная, Каталог, Поиск, Библиотека, Загрузки, Уведомления, Сообщения, Форум, Подборки, Карточки.
             // Внизу идут Профиль, Справка, Настройки и имя вошедшего.
             ScrollView {

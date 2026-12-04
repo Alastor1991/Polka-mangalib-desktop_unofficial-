@@ -61,8 +61,8 @@ export global Theme {
     out property <bool> tone: look == Look.screentone;
 
     // --- Краски «Скринтона» ---
-    out property <color> paper: dark ? #161513 : #F1ECE1;
-    out property <color> paper-light: dark ? #1E1C19 : #FBF8F1;
+    out property <color> paper: dark ? #1C1A17 : #F1ECE1;
+    out property <color> paper-light: dark ? #23211D : #FBF8F1;
     out property <color> ink: dark ? #EDE6D8 : #111111;
     out property <color> ink-soft: dark ? #A9A195 : #6B655A;
     out property <color> red: dark ? #FF4A3D : #E0261B;
@@ -129,15 +129,18 @@ export global Theme {
     out property <color> elevation: dark ? #000000B0 : scheme.primary.darker(60%).transparentize(70%);
     // Растровая тень: тушь на бумаге, в ночной печати светлые точки.
     out property <color> halftone-shadow: dark ? #F1ECE1 : #111111;
-    out property <float> halftone-shadow-density: dark ? 0.35 : 1.0;
+    out property <float> halftone-shadow-density: dark ? 0.55 : 1.0;
     // Панель разделов «Скринтона» всегда тёмная: в ночной печати она темнее
     // листа, иначе станет самым ярким пятном экрана.
-    out property <color> rail-bg: tone ? (dark ? #0C0B0A : #111111) : bg;
+    out property <color> rail-bg: tone ? (dark ? #0A0A09 : #111111) : bg;
     out property <color> rail-fg: tone ? #F1ECE1 : scheme.on-surface-variant;
     out property <color> rail-selected-bg: tone ? #F1ECE1 : selected-bg;
     out property <color> rail-selected-fg: tone ? #111111 : selected-fg;
     // Подложка под содержимым справа от панели разделов.
     out property <color> sheet: tone ? paper : dark ? scheme.surface-container-low : scheme.surface;
+    // Контейнер раздела на листе: в тёмном «Экспрессиве» на полступени светлее
+    // обычного, иначе он сливается с листом; в «Скринтоне» это панель манги.
+    out property <color> panel: tone ? paper-light : dark ? scheme.surface-container.mix(scheme.surface-container-high, 0.55) : scheme.surface-container-low;
 
     // --- Шрифты ---
     // Заголовки, крупные цифры, кнопки.

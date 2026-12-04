@@ -42,36 +42,47 @@ component Overview inherits ScrollView {
     property <length> inset: 16px;
     body := VerticalLayout {
         width: root.visible-width;
-        padding-left: Theme.tone ? Theme.pad - root.inset : Theme.pad;
-        padding-right: Theme.tone ? Theme.pad - root.inset : Theme.pad;
+        padding-left: Theme.pad;
+        padding-right: Theme.pad + 6px;
         padding-top: 24px;
         padding-bottom: Theme.pad;
         alignment: start;
         spacing: 28px;
-        // В «Экспрессиве» каждый блок лежит в тональном контейнере: окно, лист,
-        // контейнер и карточки дают четыре слоя без лишних рамок.
+        // Каждый блок лежит в своей панели. В «Экспрессиве» это тональный
+        // контейнер с асимметричным скруглением, в «Скринтоне» панель манги:
+        // рамка тушью и жёсткая тень. Окно, лист, панель и обложки дают слои.
         for block[b] in HomeState.blocks: Rectangle {
-          background: Theme.tone ? transparent : Theme.scheme.surface-container;
-          border-radius: Theme.tone ? 0px : 32px;
+          background: Theme.panel;
+          border-top-left-radius: Theme.tone ? 0px : 32px;
+          border-top-right-radius: Theme.tone ? 0px : 32px;
+          border-bottom-right-radius: Theme.tone ? 0px : 32px;
+          border-bottom-left-radius: Theme.tone ? 0px : 64px;
+          border-width: Theme.tone ? Theme.stroke : 0px;
+          border-color: Theme.ink;
+          drop-shadow-offset-x: Theme.tone ? 6px : 0px;
+          drop-shadow-offset-y: Theme.tone ? 6px : Theme.dark ? 0px : 2px;
+          drop-shadow-blur: Theme.tone ? 0px : Theme.dark ? 0px : 8px;
+          drop-shadow-color: Theme.tone ? (Theme.dark ? #4A443B : Theme.ink) : Theme.elevation.transparentize(50%);
           VerticalLayout {
-            padding-top: Theme.tone ? 0px : 20px;
-            padding-bottom: Theme.tone ? 0px : 12px;
-            padding-left: Theme.tone ? 0px : 8px;
-            padding-right: Theme.tone ? 0px : 8px;
+            padding-top: 20px;
+            padding-bottom: 12px;
+            padding-left: 8px;
+            padding-right: 8px;
             spacing: Theme.gap - 4px;
             if block.heading != "": HorizontalLayout {
-                padding-left: root.inset;
+                padding-left: root.inset + 4px;
                 padding-right: root.inset;
                 spacing: Theme.gap;
                 Heading { text: block.heading; }
                 Rectangle { horizontal-stretch: 1; }
             }
             if block.group != "": HorizontalLayout {
-                padding-left: root.inset;
+                padding-left: root.inset + 4px;
                 Dim { text: block.group; }
             }
             if block.cards.length > 0: CardStrip {
                 items: block.cards;
+                fade: Theme.panel;
                 open(i) => { HomeState.open-block(b, i); }
             }
             if block.rows.length > 0: HorizontalLayout {
@@ -108,12 +119,22 @@ component Tab inherits TabItem {
     clicked => { HomeState.tab-chosen(value); }
 }
 
+// Выбор сайта. В «Экспрессиве» тональный сегмент на той же подложке, что и
+// вкладки, в «Скринтоне» подчёркнутый текст, как колонтитул.
 component SitePicker inherits HorizontalLayout {
-    spacing: 14px;
     alignment: start;
-    for name[i] in HomeState.sites: TextTab {
-        text: name; selected: i == HomeState.site;
-        clicked => { HomeState.site-chosen(i); }
+    if !Theme.tone: TabBar {
+        for name[i] in HomeState.sites: TabItem {
+            text: name; quiet: true; selected: i == HomeState.site;
+            clicked => { HomeState.site-chosen(i); }
+        }
+    }
+    if Theme.tone: HorizontalLayout {
+        spacing: 14px;
+        for name[i] in HomeState.sites: TextTab {
+            text: name; selected: i == HomeState.site;
+            clicked => { HomeState.site-chosen(i); }
+        }
     }
 }
 
