@@ -131,6 +131,49 @@ pub fn short_date(iso: &str) -> String {
     }
 }
 
+/// Время сервера (`2026-10-13T17:05:00.000000Z`, UTC) в секундах Unix.
+pub fn iso_secs(iso: &str) -> Option<u64> {
+    let year: i64 = iso.get(0..4)?.parse().ok()?;
+    let month: i64 = iso.get(5..7)?.parse().ok()?;
+    let day: i64 = iso.get(8..10)?.parse().ok()?;
+    let (hour, minute, second): (i64, i64, i64) = match iso.get(11..19) {
+        Some(t) => (
+            t.get(0..2)?.parse().ok()?,
+            t.get(3..5)?.parse().ok()?,
+            t.get(6..8)?.parse().ok()?,
+        ),
+        None => (0, 0, 0),
+    };
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Дни от 1970-01-01 по григорианскому календарю (алгоритм Говарда Хиннанта).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    u64::try_from(days * 86400 + hour * 3600 + minute * 60 + second).ok()
+}
+
+/// «5 мин назад», «3 ч назад», «вчера», дальше дата. Не зависит от часового пояса.
+pub fn ago(iso: &str, now: u64) -> String {
+    let Some(at) = iso_secs(iso) else {
+        return short_date(iso);
+    };
+    let d = now.saturating_sub(at);
+    match d {
+        0..60 => "только что".into(),
+        60..3600 => format!("{} мин назад", d / 60),
+        3600..86400 => format!("{} ч назад", d / 3600),
+        86400..172800 => "вчера".into(),
+        172800..604800 => format!("{} дн. назад", d / 86400),
+        _ => short_date(iso),
+    }
+}
+
 /// Секунды как `12:34` или `1:02:03`.
 pub fn clock(secs: u64) -> String {
     let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
@@ -151,5 +194,11 @@ mod tests {
         assert_eq!(short_date("бред"), "бред");
         assert_eq!(clock(75), "1:15");
         assert_eq!(clock(3723), "1:02:03");
+        assert_eq!(iso_secs("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(iso_secs("2026-10-13T17:05:00.000000Z"), Some(1_791_911_100));
+        let at = 1_791_911_100;
+        assert_eq!(ago("2026-10-13T17:05:00Z", at + 30), "только что");
+        assert_eq!(ago("2026-10-13T17:05:00Z", at + 7200), "2 ч назад");
+        assert_eq!(ago("2026-10-13T17:05:00Z", at + 30 * 86400), "13.10.2026");
     }
 }

@@ -78,6 +78,15 @@ pub fn wire(ui: &AppWindow) {
     });
     s.on_retry(|| app_do(retry));
     s.on_like(|| app_do(like));
+    s.on_comments(|| {
+        app_do(|app| {
+            let Some(reader) = &app.reader else { return };
+            let session = &reader.session;
+            let (site, target, title_id) = (session.start.site, session.chapter_comments(), session.start.title_id);
+            let heading = format!("Комментарии · {}", session.chapter().title());
+            super::comments::open(app, site, target, Some(title_id), heading);
+        })
+    });
 }
 
 /// Открывает читалку. Ранобэ уходит в свою читалку.

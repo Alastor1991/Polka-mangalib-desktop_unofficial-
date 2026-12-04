@@ -128,6 +128,20 @@ pub fn wire(ui: &AppWindow) {
     });
     s.on_remove(|i| app_do(move |app| remove(app, i as usize)));
     s.on_kodik(|i| app_do(move |app| episode_action(app, i as usize, EpisodeAction::Kodik)));
+    s.on_comments(|| {
+        app_do(|app| {
+            let Some(view) = &app.title else { return };
+            let Some(page) = &view.page else { return };
+            let id = page.title_id();
+            let target = if view.site.is_anime() {
+                libsocial::comments::Target::Anime(id)
+            } else {
+                libsocial::comments::Target::Manga(id)
+            };
+            let heading = format!("Комментарии · {}", page.data.details.short.display_name());
+            super::comments::open(app, view.site, target, Some(id), heading);
+        })
+    });
 }
 
 fn page(app: &App) -> Option<&TitlePage> {

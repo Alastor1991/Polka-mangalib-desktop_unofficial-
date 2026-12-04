@@ -20,6 +20,7 @@ const FONT_MAX: u32 = 32;
 pub struct Ranobe {
     session: RanobeSession,
     title: String,
+    title_id: u64,
     doc: RichDoc,
     loading: bool,
     error: Option<String>,
@@ -75,6 +76,18 @@ pub fn wire(ui: &AppWindow) {
     s.on_font_step(|delta| app_do(move |app| font_step(app, delta)));
     s.on_retry(|| app_do(load_chapter));
     s.on_like(|| app_do(like));
+    s.on_comments(|| {
+        app_do(|app| {
+            let Some(r) = &app.ranobe else { return };
+            let Some(text) = r.text() else { return };
+            let target = libsocial::comments::Target::Chapter {
+                chapter_id: text.id,
+                page: None,
+            };
+            let (title_id, heading) = (r.title_id, format!("Комментарии · {}", text.title()));
+            super::comments::open(app, Site::RanobeLib, target, Some(title_id), heading);
+        })
+    });
     s.on_link(|url| {
         // Таймкоды бывают только в комментариях к видео, здесь им некуда вести.
         if !url.starts_with("polka-time:") {
@@ -102,7 +115,7 @@ pub fn wire(ui: &AppWindow) {
 pub fn open(app: &mut App, start: ReaderStart) {
     app.close_reader();
     let (index, count, offline) = (start.index, start.chapters.len(), start.offline);
-    let title = start.title.clone();
+    let (title, title_id) = (start.title.clone(), start.title_id);
     let Some(session) = RanobeSession::new(start) else {
         app.toast("Эту главу не получается открыть");
         return;
@@ -113,6 +126,7 @@ pub fn open(app: &mut App, start: ReaderStart) {
     app.ranobe = Some(Ranobe {
         session,
         title,
+        title_id,
         doc: RichDoc::default(),
         loading: false,
         error: None,

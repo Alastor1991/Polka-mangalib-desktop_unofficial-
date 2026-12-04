@@ -12,6 +12,7 @@ futures = "0.3.34"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 libsocial = { version = "0.1.0", path = "../libsocial" }
 polka-core = { version = "0.1.0", path = "../polka-core" }
+rfd = "0.18.0"
 open = "5.4.4"
 serde_json = "1.0.154"
 slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "compat-1-2"] }

@@ -40,6 +40,7 @@ export global ReaderState {
     callback toggle-mode();
     callback retry();
     callback like();
+    callback comments();
 }
 
 component PageView inherits Rectangle {
@@ -181,6 +182,10 @@ export component ReaderScreen inherits Rectangle {
                 Text { text: ReaderState.chapter; color: #ececec; font-size: Theme.font-large; overflow: elide; }
             }
             Text { text: ReaderState.counter; color: #c9ccd1; vertical-alignment: center; }
+            if ReaderState.can-like: VerticalLayout {
+                alignment: center;
+                Btn { text: "Комментарии"; kind: BtnKind.ghost; clicked => { ReaderState.comments(); } }
+            }
             if ReaderState.can-like: VerticalLayout {
                 alignment: center;
                 Btn {

@@ -30,6 +30,7 @@ export global RanobeState {
     callback font-step(int);
     callback retry();
     callback like();
+    callback comments();
     callback link(string);
     callback image-clicked(int);
 }
@@ -153,6 +154,10 @@ export component RanobeScreen inherits Rectangle {
                 Text { text: RanobeState.chapter; color: Theme.text; font-size: Theme.font-large; overflow: elide; }
             }
             Text { text: RanobeState.counter; color: Theme.text-dim; vertical-alignment: center; }
+            if RanobeState.can-like: VerticalLayout {
+                alignment: center;
+                Btn { text: "Комментарии"; kind: BtnKind.ghost; clicked => { RanobeState.comments(); } }
+            }
             if RanobeState.can-like: VerticalLayout {
                 alignment: center;
                 Btn {

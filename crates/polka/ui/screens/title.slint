@@ -60,6 +60,7 @@ export global TitleState {
     callback download(int);
     callback remove(int);
     callback kodik(int);
+    callback comments();
 }
 
 component ItemLine inherits Rectangle {
@@ -196,7 +197,6 @@ export component TitleScreen inherits Rectangle {
                 }
                 if !TitleState.use-folders: Btn {
                     text: TitleState.in-library ? "✓ В библиотеке" : "+ В библиотеку";
-                    kind: TitleState.in-library ? BtnKind.secondary : BtnKind.primary;
                     clicked => { TitleState.toggle-library(); }
                 }
                 HorizontalLayout {
@@ -209,6 +209,7 @@ export component TitleScreen inherits Rectangle {
                     }
                     Btn { text: "На сайте"; horizontal-stretch: 1; clicked => { TitleState.open-site(); } }
                 }
+                if !TitleState.offline: Btn { text: "Комментарии"; clicked => { TitleState.comments(); } }
                 if TitleState.busy != "": Dim { text: TitleState.busy; }
                 Divider {}
                 Text {

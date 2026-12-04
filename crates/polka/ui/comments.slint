@@ -1,0 +1,385 @@
+// Комментарии: боковая панель поверх любого экрана. Одна на всё окно: к тайтлу,
+// главе, серии, новости, отзыву, подборке, теме форума.
+import { TextEdit, ComboBox, LineEdit, Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Btn, BtnKind, Dim } from "widgets.slint";
+import { RichBlock, RichView } from "rich.slint";
+
+export struct CommentRow {
+    author: string,
+    avatar: image,
+    has-avatar: bool,
+    date: string,
+    text: [RichBlock],
+    depth: int,
+    // Сколько ответов скрыто в свёрнутой ветке. Нуль – ветка развёрнута или пуста.
+    hidden: int,
+    // Ветку можно свернуть: под комментарием есть ответы и она развёрнута.
+    can-collapse: bool,
+    up: int,
+    down: int,
+    // 1 – свой голос «за», -1 – «против», 0 – не голосовал.
+    my-vote: int,
+    sticky: bool,
+    can-edit: bool,
+    can-delete: bool,
+    busy: bool,
+    // Под этим комментарием открыт редактор правки.
+    editing: bool,
+}
+
+export global CommentsState {
+    in property <bool> open;
+    in property <string> heading;
+    in property <[CommentRow]> rows;
+    in property <[string]> sorts;
+    in-out property <int> sort;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> has-more;
+    in property <bool> logged-in;
+    in-out property <string> draft;
+    in property <string> reply-to;
+    in property <string> attachments;
+    in property <bool> sending;
+    in property <bool> uploading;
+    // Прежняя отправка могла дойти: повтор только после подтверждения.
+    in property <bool> lost;
+    in property <bool> can-subscribe;
+    in property <bool> subscribed;
+    in-out property <string> edit-text;
+    in property <string> edit-attachments;
+    // Строка, у которой спрашиваем подтверждение удаления, или -1.
+    in property <int> confirm-delete: -1;
+    // Жалоба: на какую строку, причины и выбранная.
+    in property <int> report-row: -1;
+    in property <[string]> report-reasons;
+    in-out property <int> report-reason;
+    in-out property <string> report-note;
+
+    callback close();
+    callback more();
+    callback retry();
+    callback sort-chosen(int);
+    callback vote(int, bool);
+    callback reply(int);
+    callback cancel-reply();
+    callback toggle-branch(int);
+    callback edit(int);
+    callback save-edit();
+    callback cancel-edit();
+    callback attach-edit();
+    callback ask-delete(int);
+    callback delete(int);
+    callback report(int);
+    callback send-report();
+    callback cancel-report();
+    callback send();
+    callback retry-anyway();
+    callback attach();
+    callback clear-attachments();
+    callback toggle-subscription();
+    callback link(string);
+}
+
+component VoteBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <color> active-color: Theme.accent;
+    callback clicked();
+    height: 24px;
+    width: label.preferred-width + 14px;
+    border-radius: 12px;
+    background: active ? Theme.surface-3 : touch.has-hover && enabled ? Theme.surface-2 : transparent;
+    label := Text {
+        text: root.text;
+        color: root.active ? root.active-color : Theme.text-dim;
+        font-size: Theme.font-small;
+        font-weight: root.active ? 700 : 400;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SmallLink inherits Text {
+    in property <bool> enabled: true;
+    in property <color> base: Theme.text-dim;
+    callback clicked();
+    color: !enabled ? Theme.text-faint : touch.has-hover ? Theme.accent : base;
+    font-size: Theme.font-small;
+    vertical-alignment: center;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component CommentItem inherits VerticalLayout {
+    in property <CommentRow> item;
+    in property <int> index;
+    padding-left: 14px + min(item.depth, 6) * 18px;
+    padding-right: 14px;
+    padding-top: 10px;
+    padding-bottom: 6px;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 8px;
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            clip: true;
+            background: Theme.surface-3;
+            if item.has-avatar: Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.avatar;
+                image-fit: cover;
+            }
+            if !item.has-avatar: Text {
+                text: item.author == "" ? "?" : "@";
+                color: Theme.text-dim;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 6px;
+                Text { text: item.author; color: Theme.text; font-weight: 600; overflow: elide; }
+                if item.sticky: Text { text: "закреплён"; color: Theme.accent; font-size: Theme.font-small; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Dim { text: item.date; font-size: Theme.font-small; }
+        }
+    }
+    RichView {
+        blocks: item.text;
+        link(url) => { CommentsState.link(url); }
+    }
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        VoteBtn {
+            text: "▲ " + item.up;
+            active: item.my-vote == 1;
+            enabled: CommentsState.logged-in && !item.busy;
+            active-color: Theme.ok;
+            clicked => { CommentsState.vote(index, true); }
+        }
+        VoteBtn {
+            text: "▼ " + item.down;
+            active: item.my-vote == -1;
+            enabled: CommentsState.logged-in && !item.busy;
+            active-color: Theme.danger;
+            clicked => { CommentsState.vote(index, false); }
+        }
+        Rectangle { width: 6px; }
+        if CommentsState.logged-in: SmallLink { text: "Ответить"; enabled: !item.busy; clicked => { CommentsState.reply(index); } }
+        if item.hidden > 0: SmallLink {
+            text: "Показать ответы (" + item.hidden + ")";
+            base: Theme.accent;
+            clicked => { CommentsState.toggle-branch(index); }
+        }
+        if item.can-collapse: SmallLink { text: "Свернуть"; clicked => { CommentsState.toggle-branch(index); } }
+        if item.can-edit && !item.editing: SmallLink { text: "Изменить"; enabled: !item.busy; clicked => { CommentsState.edit(index); } }
+        if item.can-delete && CommentsState.confirm-delete != index: SmallLink {
+            text: "Удалить";
+            enabled: !item.busy;
+            clicked => { CommentsState.ask-delete(index); }
+        }
+        if CommentsState.confirm-delete == index: SmallLink {
+            text: "Точно удалить";
+            base: Theme.danger;
+            clicked => { CommentsState.delete(index); }
+        }
+        if CommentsState.confirm-delete == index: SmallLink { text: "Не удалять"; clicked => { CommentsState.ask-delete(-1); } }
+        if CommentsState.logged-in && !item.can-delete: SmallLink { text: "Пожаловаться"; enabled: !item.busy; clicked => { CommentsState.report(index); } }
+        if item.busy: Spinner { width: 14px; height: 14px; indeterminate: true; }
+    }
+    if item.editing: VerticalLayout {
+        spacing: 6px;
+        TextEdit {
+            text <=> CommentsState.edit-text;
+            min-height: 90px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            Dim { text: CommentsState.edit-attachments; vertical-alignment: center; horizontal-stretch: 1; }
+            Btn { text: "Картинка"; kind: BtnKind.ghost; compact: true; clicked => { CommentsState.attach-edit(); } }
+            Btn { text: "Отмена"; kind: BtnKind.ghost; compact: true; clicked => { CommentsState.cancel-edit(); } }
+            Btn { text: "Сохранить"; kind: BtnKind.primary; compact: true; enabled: !item.busy; clicked => { CommentsState.save-edit(); } }
+        }
+    }
+    if CommentsState.report-row == index: Rectangle {
+        background: Theme.surface-2;
+        border-radius: Theme.radius-small;
+        height: report.preferred-height;
+        report := VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+            Text { text: "Жалоба на комментарий"; color: Theme.text; font-weight: 600; }
+            if CommentsState.report-reasons.length == 0: Dim { text: "Загружаю причины…"; }
+            if CommentsState.report-reasons.length > 0: ComboBox {
+                model: CommentsState.report-reasons;
+                current-index <=> CommentsState.report-reason;
+            }
+            LineEdit { placeholder-text: "Пояснение (необязательно)"; text <=> CommentsState.report-note; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Btn { text: "Отмена"; kind: BtnKind.ghost; compact: true; clicked => { CommentsState.cancel-report(); } }
+                Btn {
+                    text: "Отправить";
+                    kind: BtnKind.danger;
+                    compact: true;
+                    enabled: CommentsState.report-reasons.length > 0 && !item.busy;
+                    clicked => { CommentsState.send-report(); }
+                }
+            }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.border; }
+}
+
+export component CommentsPanel inherits Rectangle {
+    background: Theme.surface;
+    // Клик мимо полей панели не уходит под неё.
+    TouchArea {}
+    Rectangle { x: 0; width: 1px; background: Theme.border; }
+    VerticalLayout {
+        padding-left: 1px;
+        // Шапка: заголовок, порядок, подписка, закрыть.
+        Rectangle {
+            height: head.preferred-height;
+            head := VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: CommentsState.heading;
+                        color: Theme.text;
+                        font-size: Theme.font-h2;
+                        font-weight: 700;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Btn { text: "Закрыть"; kind: BtnKind.ghost; compact: true; clicked => { CommentsState.close(); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    ComboBox {
+                        model: CommentsState.sorts;
+                        current-index <=> CommentsState.sort;
+                        selected => { CommentsState.sort-chosen(self.current-index); }
+                        horizontal-stretch: 1;
+                    }
+                    if CommentsState.can-subscribe: Btn {
+                        text: CommentsState.subscribed ? "Вы подписаны" : "Подписаться";
+                        kind: CommentsState.subscribed ? BtnKind.secondary : BtnKind.ghost;
+                        clicked => { CommentsState.toggle-subscription(); }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+
+        flick := Flickable {
+            vertical-stretch: 1;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+            width: flick.width;
+            for row[i] in CommentsState.rows: CommentItem { item: row; index: i; }
+            // Подвал: ошибка, догрузка, пустой список.
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                if CommentsState.error != "": Text {
+                    text: CommentsState.error;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                }
+                if CommentsState.error != "": HorizontalLayout {
+                    alignment: start;
+                    Btn { text: "Ещё раз"; clicked => { CommentsState.retry(); } }
+                }
+                if CommentsState.loading: HorizontalLayout {
+                    alignment: center;
+                    Spinner { width: 22px; height: 22px; indeterminate: true; }
+                }
+                if !CommentsState.loading && CommentsState.error == "" && CommentsState.has-more: HorizontalLayout {
+                    alignment: center;
+                    Btn { text: "Показать ещё"; clicked => { CommentsState.more(); } }
+                }
+                if !CommentsState.loading && CommentsState.error == "" && CommentsState.rows.length == 0: Dim {
+                    text: "Комментариев пока нет.";
+                    horizontal-alignment: center;
+                }
+            }
+        }
+            }
+
+        Rectangle { height: 1px; background: Theme.border; }
+        // Форма нового комментария или ответа.
+        if !CommentsState.logged-in: Rectangle {
+            height: 52px;
+            Dim { text: "Писать комментарии можно после входа (Настройки → Войти)."; }
+        }
+        if CommentsState.logged-in: VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            if CommentsState.reply-to != "": HorizontalLayout {
+                spacing: 8px;
+                Dim { text: "Ответ " + CommentsState.reply-to; vertical-alignment: center; horizontal-stretch: 1; }
+                SmallLink { text: "Отменить"; clicked => { CommentsState.cancel-reply(); } }
+            }
+            TextEdit {
+                text <=> CommentsState.draft;
+                placeholder-text: "Ваш комментарий";
+                min-height: 72px;
+                max-height: 180px;
+                wrap: word-wrap;
+            }
+            if CommentsState.lost: Text {
+                text: "Не понятно, дошёл ли прошлый комментарий. Проверьте список, прежде чем отправлять ещё раз.";
+                color: Theme.danger;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Dim { text: CommentsState.attachments; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                if CommentsState.attachments != "": SmallLink { text: "Убрать"; clicked => { CommentsState.clear-attachments(); } }
+                Btn {
+                    text: CommentsState.uploading ? "Загружаю…" : "Картинка";
+                    kind: BtnKind.ghost;
+                    compact: true;
+                    enabled: !CommentsState.uploading && !CommentsState.sending;
+                    clicked => { CommentsState.attach(); }
+                }
+                if CommentsState.lost: Btn {
+                    text: "Всё равно отправить";
+                    kind: BtnKind.danger;
+                    compact: true;
+                    clicked => { CommentsState.retry-anyway(); }
+                }
+                if !CommentsState.lost: Btn {
+                    text: CommentsState.sending ? "Отправляю…" : "Отправить";
+                    kind: BtnKind.primary;
+                    compact: true;
+                    enabled: !CommentsState.sending && !CommentsState.uploading;
+                    clicked => { CommentsState.send(); }
+                }
+            }
+        }
+    }
+}

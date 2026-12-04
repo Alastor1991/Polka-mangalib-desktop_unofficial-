@@ -12,6 +12,7 @@
 //!   состояние разметки (`CatalogState`, `TitleState` и так далее).
 
 mod catalog;
+mod comments;
 mod downloads;
 mod images;
 mod library;
@@ -51,6 +52,7 @@ pub struct App {
     pub title: Option<title::TitleView>,
     pub reader: Option<reader::Reader>,
     pub ranobe: Option<ranobe::Ranobe>,
+    pub comments: Option<comments::CommentsView>,
     toast_id: u64,
     /// Отладка: открыть главу с этим номером в списке, как только тайтл загрузится.
     dev_read: Option<usize>,
@@ -124,6 +126,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
         title: None,
         reader: None,
         ranobe: None,
+        comments: None,
         images,
         me: None,
         section: Screen::Catalog,
@@ -139,6 +142,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
     title::wire(&ui);
     reader::wire(&ui);
     ranobe::wire(&ui);
+    comments::wire(&ui);
     library::wire(&ui);
     downloads::wire(&ui);
     settings::wire(&ui);
@@ -178,6 +182,7 @@ impl App {
 
     /// Переход в раздел боковой панели. Тайтл и читалка закрываются.
     pub fn go(&mut self, screen: Screen) {
+        comments::close(self);
         self.close_reader();
         self.title = None;
         self.images.forget_failed();
@@ -211,6 +216,7 @@ impl App {
 
     /// Возврат со страницы тайтла в раздел, из которого её открыли.
     pub fn back_from_title(&mut self) {
+        comments::close(self);
         self.title = None;
         self.show(self.section);
         if self.section == Screen::Library {
@@ -220,6 +226,9 @@ impl App {
 
     /// Закрывает читалку манги или ранобэ, если открыта: место уходит в закладки.
     pub fn close_reader(&mut self) {
+        if self.reader.is_some() || self.ranobe.is_some() {
+            comments::close(self);
+        }
         if let Some(reader) = self.reader.take() {
             reader.close(&self.core);
             self.images.forget_pages();
@@ -341,6 +350,7 @@ impl App {
         title::image_ready(self, key, &image);
         reader::image_ready(self, key);
         ranobe::image_ready(self, key, &image);
+        comments::image_ready(self, key, &image);
     }
 
     pub fn image_failed(&mut self, key: &str) {

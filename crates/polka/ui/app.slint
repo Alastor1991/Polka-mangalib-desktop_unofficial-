@@ -10,8 +10,9 @@ import { DownloadsScreen, DownloadsState } from "screens/downloads.slint";
 import { SettingsScreen, SettingsState } from "screens/settings.slint";
 import { RanobeScreen, RanobeState } from "screens/ranobe.slint";
 import { RichBlock } from "rich.slint";
+import { CommentsPanel, CommentsState, CommentRow } from "comments.slint";
 
-export { Theme, CatalogState, TitleState, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock }
+export { Theme, CatalogState, TitleState, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock, CommentsState, CommentRow }
 
 export enum Screen { catalog, library, downloads, settings, title, reader, ranobe }
 
@@ -154,6 +155,15 @@ export component AppWindow inherits Window {
             if Nav.screen == Screen.title: TitleScreen {}
             if Nav.screen == Screen.reader: ReaderScreen {}
             if Nav.screen == Screen.ranobe: RanobeScreen {}
+            if CommentsState.open: Rectangle {
+                background: Theme.overlay;
+                TouchArea { clicked => { CommentsState.close(); } }
+            }
+            if CommentsState.open: CommentsPanel {
+                width: min(620px, max(420px, parent.width * 0.45));
+                x: parent.width - self.width;
+                height: parent.height;
+            }
             if Nav.toast != "": Toast {
                 x: 16px;
                 y: parent.height - self.height - 16px;
