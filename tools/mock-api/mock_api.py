@@ -88,6 +88,90 @@ def home_blocks(site):
     return home
 
 
+def search_titles(site):
+    if site in (1, 5):
+        return json.loads(load("asearch.json" if site == 5 else "search.json"))["data"]
+    kind = "Ранобэ" if site == 3 else "Манга"
+    return [dict(media(80 + site, f"Берсерк. История {site}", kind, site), eng_name="Berserk")]
+
+
+def entity_cards(path):
+    title = json.loads(load("details_full.json"))["data"]
+    if path == "people":
+        items = json.loads(load("search_people.json"))["data"] + title["authors"]
+    elif path == "character":
+        items = json.loads(load("search_characters.json"))["data"] + extras_get("/api/character?media_id=7965")
+    elif path == "teams":
+        items = title["teams"]
+    elif path == "publisher":
+        items = title["publisher"]
+    else:
+        items = [{"id": 601, "name": "Берсерк", "slug_url": "601--berserk", "model": "franchise"}]
+    for item in items:
+        ident = item["id"]
+        item["cover"] = {"default": f"{BASE}/img/entity-{ident}.png"}
+        item.setdefault("titles_count_details", {"1": 4, "5": 2})
+        item.setdefault("stats", [{"tag": "titles", "value": 6, "label": "Тайтлов"},
+                                  {"tag": "subscribes", "value": 12, "label": "Подписчиков"}])
+        item.pop("subscription", None)
+        if path == "teams":
+            item.update(website=BASE, vk=BASE + "/vk", discord=BASE + "/discord",
+                        description="Переводим мангу и выпускаем главы по выходным.")
+    return items
+
+
+def search_page(items, query):
+    needle = query.get("q", "").strip().casefold()
+    fields = ("name", "rus_name", "eng_name", "alt_name", "slug_url", "username")
+    items = [item for item in items if any(needle in (item.get(k) or "").casefold() for k in fields)]
+    page = max(1, int(query.get("page", 1)))
+    size = 4
+    return {"data": items[(page - 1) * size:page * size],
+            "meta": {"current_page": page, "last_page": max(1, (len(items) + size - 1) // size)}}
+
+
+def search_get(url, site, logged_in):
+    parts = urlsplit(url)
+    path = parts.path.rstrip("/")
+    query = dict(parse_qsl(parts.query))
+    if path in ("/api/manga", "/api/anime") and ("q" in query or "target_id" in query):
+        items = search_titles(site)
+        if "target_id" in query:
+            kind = query.get("target_model")
+            cards = entity_cards("teams" if kind == "team" else kind)
+            card = next((c for c in cards if c["model"] == kind and str(c["id"]) == query["target_id"]), {})
+            items = items[:card.get("titles_count_details", {}).get(str(site), 0)]
+        return 200, search_page(items, query)
+    if path == "/api/user":
+        return 200, search_page(json.loads(load("search_users_points.json"))["data"], query)
+    if re.fullmatch(r"/api/teams/\d+/users", path):
+        users = json.loads(load("search_users_points.json"))["data"]
+        return 200, {"data": [{"user": u, "roles_string": role}
+                              for u, role in zip(users, ("Переводчик", "Редактор"))]}
+    match = re.fullmatch(r"/api/(people|character|teams|publisher|franchise)(?:/([^/]+))?", path)
+    if not match or "media_id" in query:
+        return None
+    kind, slug = match.groups()
+    items = entity_cards(kind)
+    if slug is None:
+        sort = query.get("sort_by", "name")
+        tags = {"subscribes_count": "subscribes", "titles_count": "titles", "likes_count": "likes"}
+        def key(card):
+            if sort not in tags:
+                return card["name"].casefold()
+            return next((s["value"] for s in card["stats"] if s["tag"] == tags[sort]), 0)
+        items.sort(key=key, reverse=query.get("sort_type") == "desc")
+        return 200, search_page(items, query)
+    for card in items:
+        if logged_in and (card["slug_url"] == slug or (kind != "teams" and str(card["id"]) == slug)):
+            key = (card["model"], card["id"])
+            card["subscription"] = {"is_subscribed": key in STARS, "source_type": key[0], "source_id": key[1]}
+            if kind == "teams" and query.get("fields[]") == "ignored_by_user":
+                card["ignored_by_user"] = card["id"] in HIDDEN_TEAMS
+            return 200, {"data": card}
+    return 404, {}
+
+
 def feed_get(url, site, logged_in):
     parts = urlsplit(url)
     path = parts.path.rstrip("/")
@@ -224,6 +308,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/api/user-latest-updates") and not self.headers.get("Authorization"):
             self.send(401, b'{}', "application/json")
             return
+        search = search_get(self.path, site, bool(self.headers.get("Authorization")))
+        if search is not None:
+            code, response = search
+            self.send(code, json.dumps(response).encode(), "application/json")
+            return
         feed = feed_get(self.path, site, bool(self.headers.get("Authorization")))
         if feed is not None:
             self.send(200, json.dumps(feed).encode(), "application/json")
@@ -245,7 +334,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if name == "details_full.json":
                     slug = self.path.partition("?")[0].rsplit("/", 1)[-1]
                     home = home_blocks(site)
-                    cards = [r["media"] for r in relations()]
+                    cards = [r["media"] for r in relations()] + search_titles(site)
                     for key in ("popular", "newest", "hot_newest", "latest_updates"):
                         cards.extend(home[key])
                     for group in home["currently_views"]["items"].values():
@@ -296,6 +385,30 @@ def _write(self):
         body = json.loads(raw or b"{}")
     except Exception:
         body = {}
+    ignore = re.fullmatch(r"/api/teams/(\d+)/ignore", self.path)
+    if self.path == "/api/favorites" or ignore:
+        if not self.headers.get("Authorization"):
+            self.send(401, b'{}', "application/json")
+            return
+        if ignore:
+            ident = int(ignore[1])
+            if self.command == "POST":
+                HIDDEN_TEAMS.add(ident)
+            elif self.command == "DELETE":
+                HIDDEN_TEAMS.discard(ident)
+            else:
+                self.send(405, b'{}', "application/json")
+                return
+            data = None
+        elif self.command == "POST":
+            key = (body["source_type"], body["source_id"])
+            STARS.symmetric_difference_update({key})
+            data = dict(body, is_subscribed=key in STARS)
+        else:
+            self.send(405, b'{}', "application/json")
+            return
+        self.send(200, json.dumps({"data": data}).encode(), "application/json")
+        return
     visit = re.fullmatch(r"/api/news/(\d+)/visited", self.path)
     if visit and self.command == "PUT":
         if not self.headers.get("Authorization"):
@@ -339,6 +452,8 @@ def _write(self):
         return
     self.send(200, json.dumps({"data": None}).encode(), "application/json")
 
+STARS = set()
+HIDDEN_TEAMS = set()
 NOTIFY = {}
 VISITED = {}
 

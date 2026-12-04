@@ -83,12 +83,7 @@ pub fn wire(ui: &AppWindow) {
             super::comments::open(app, Site::RanobeLib, target, Some(title_id), heading);
         })
     });
-    s.on_link(|url| {
-        // Таймкоды бывают только в комментариях к видео, здесь им некуда вести.
-        if !url.starts_with("polka-time:") {
-            let _ = open::that_detached(url.as_str());
-        }
-    });
+    s.on_link(|url| app_do(move |app| app.open_link(&url)));
     s.on_image_clicked(|row| {
         app_do(move |app| {
             let Some(req) = app.ranobe.as_ref().and_then(|r| r.doc.req_of(row.max(0) as usize)) else {

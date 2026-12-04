@@ -642,9 +642,10 @@ async fn entity_detail_by_slug() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/api/teams/1343--team1"))
+        .and(query_param("fields[]", "ignored_by_user"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {
             "id": 1343, "slug": "team1", "slug_url": "1343--team1", "model": "team", "name": "Команда 1",
-            "vk": "https://vk.com/team1", "website": null,
+            "vk": "https://vk.com/team1", "website": null, "ignored_by_user": true,
             "description": "Переводим мангу",
             "stats": [{"value": 160, "formated": "160", "short": "160", "label": "Тайтлов", "tag": "titles"},
                       {"value": 5, "formated": "5", "short": "5", "label": "Глав", "tag": "chapters"}],
@@ -654,6 +655,7 @@ async fn entity_detail_by_slug() {
         .mount(&server)
         .await;
     let team = client(&server).entity(EntityKind::Team, "1343--team1").await.unwrap();
+    assert_eq!(team.ignored_by_user, Some(true));
     assert_eq!(team.vk.as_deref(), Some("https://vk.com/team1"));
     assert_eq!(team.stat("chapters"), Some(5));
     assert_eq!(team.description().plain_text(), "Переводим мангу");

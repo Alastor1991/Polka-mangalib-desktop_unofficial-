@@ -1,0 +1,154 @@
+import { ScrollView } from "std-widgets.slint";
+import { Nav, Screen } from "../nav.slint";
+import { Theme } from "../theme.slint";
+import { Btn, BtnKind, Chip, Cover, Heading, Dim, StatusPane, CardGrid, TitleCardData, RowList, RowData, ListState } from "../widgets.slint";
+import { RichBlock, RichView } from "../rich.slint";
+
+export global EntityState {
+    in property <bool> ready;
+    in property <bool> guest;
+    in property <string> error;
+    in property <string> name;
+    in property <string> alt;
+    in property <string> stats;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <[RichBlock]> description;
+    in property <[string]> links;
+    in property <bool> team;
+    in property <bool> subscribed;
+    in property <bool> has-star;
+    in property <bool> busy;
+    in property <bool> ignored;
+    in property <bool> members-tab;
+    in property <[string]> sites;
+    in property <int> site;
+    in property <[TitleCardData]> titles;
+    in property <[RowData]> members;
+    in property <ListState> state;
+    callback reload();
+    callback toggle-star();
+    callback toggle-ignore();
+    callback tab-chosen(bool);
+    callback site-chosen(int);
+    callback open(int);
+    callback more();
+    callback link(string);
+    callback team-link(int);
+    callback picture(int);
+}
+
+export component EntityScreen inherits VerticalLayout {
+    spacing: Theme.gap;
+    HorizontalLayout {
+        padding-left: Theme.pad;
+        padding-top: Theme.gap;
+        spacing: Theme.gap;
+        alignment: start;
+        Btn { text: "← Назад"; kind: BtnKind.ghost; clicked => { Nav.back(); } }
+        if EntityState.guest: Btn {
+            text: "Войти"; kind: BtnKind.primary;
+            clicked => { Nav.go(Screen.settings); }
+        }
+        if EntityState.ready && !EntityState.guest && EntityState.has-star: Btn {
+            text: EntityState.subscribed ? "★ Вы подписаны" : "☆ Подписаться";
+            enabled: !EntityState.busy;
+            clicked => { EntityState.toggle-star(); }
+        }
+        if EntityState.ready && !EntityState.guest && !EntityState.has-star: Btn {
+            text: "Обновить подписку";
+            clicked => { EntityState.reload(); }
+        }
+    }
+    if !EntityState.ready: StatusPane {
+        vertical-stretch: 1;
+        loading: !EntityState.guest && EntityState.error == "";
+        can-retry: !EntityState.guest && EntityState.error != "";
+        text: EntityState.guest ? "Войдите, чтобы открыть полную карточку и подписаться."
+            : EntityState.error == "" ? "Загружаю карточку…" : EntityState.error;
+        retry => { EntityState.reload(); }
+    }
+    if EntityState.ready: ScrollView {
+        height: min(info.preferred-height, root.height * 0.42);
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: info.preferred-height;
+        info := HorizontalLayout {
+            width: parent.width;
+            padding-left: Theme.pad;
+            padding-right: Theme.pad;
+            spacing: Theme.gap;
+            VerticalLayout {
+                alignment: start;
+                Cover {
+                    width: Theme.card-width;
+                    height: Theme.card-cover-height;
+                    source: EntityState.cover;
+                    loaded: EntityState.has-cover;
+                    placeholder: EntityState.name;
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                horizontal-stretch: 1;
+                spacing: Theme.gap;
+                Heading { text: EntityState.name; wrap: word-wrap; }
+                if EntityState.alt != "": Dim { text: EntityState.alt; }
+                if EntityState.stats != "": Dim { text: EntityState.stats; }
+                RichView {
+                    blocks: EntityState.description;
+                    link(url) => { EntityState.link(url); }
+                    image-clicked(i) => { EntityState.picture(i); }
+                }
+                if EntityState.links.length > 0: FlexboxLayout {
+                    alignment: start;
+                    spacing: Theme.gap;
+                    for label[i] in EntityState.links: Btn {
+                        text: label; clicked => { EntityState.team-link(i); }
+                    }
+                }
+                if EntityState.team && !EntityState.guest: HorizontalLayout {
+                    alignment: start;
+                    Btn {
+                        text: EntityState.ignored ? "Показывать переводы команды" : "Скрыть переводы команды";
+                        enabled: !EntityState.busy;
+                        clicked => { EntityState.toggle-ignore(); }
+                    }
+                }
+            }
+        }
+    }
+    if EntityState.ready: VerticalLayout {
+        padding-left: Theme.pad;
+        padding-right: Theme.pad;
+        spacing: Theme.gap / 2;
+        if EntityState.team: HorizontalLayout {
+            alignment: start;
+            spacing: Theme.gap;
+            Chip { text: "Тайтлы"; selected: !EntityState.members-tab; clicked => { EntityState.tab-chosen(false); } }
+            Chip { text: "Участники"; selected: EntityState.members-tab; clicked => { EntityState.tab-chosen(true); } }
+        }
+        if !EntityState.team: Heading { text: "Тайтлы"; }
+        if !EntityState.members-tab && EntityState.sites.length > 1: FlexboxLayout {
+            alignment: start;
+            spacing: Theme.gap / 2;
+            for label[i] in EntityState.sites: Chip {
+                text: label; selected: EntityState.site == i;
+                clicked => { EntityState.site-chosen(i); }
+            }
+        }
+    }
+    if EntityState.ready && !EntityState.members-tab: CardGrid {
+        vertical-stretch: 1;
+        items: EntityState.titles; state: EntityState.state;
+        open(i) => { EntityState.open(i); }
+        more => { EntityState.more(); }
+        retry => { EntityState.more(); }
+    }
+    if EntityState.ready && EntityState.members-tab: RowList {
+        vertical-stretch: 1;
+        items: EntityState.members; state: EntityState.state;
+        open(i) => { EntityState.open(i); }
+        retry => { EntityState.more(); }
+    }
+}

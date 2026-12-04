@@ -1243,7 +1243,7 @@ fn entity_kind(model: &str) -> Option<EntityKind> {
 }
 
 /// Адрес страницы сущности: `slug_url`, а без него число.
-fn entity_slug(slug_url: &str, id: u64) -> String {
+pub(super) fn entity_slug(slug_url: &str, id: u64) -> String {
     if slug_url.is_empty() {
         id.to_string()
     } else {

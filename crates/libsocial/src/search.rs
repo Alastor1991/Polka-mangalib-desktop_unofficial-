@@ -252,6 +252,9 @@ pub struct EntityCard {
     /// Описание команды в детали.
     #[serde(default)]
     pub description: Option<Value>,
+    /// Признак приходит в карточке команды по запросу поля.
+    #[serde(default)]
+    pub ignored_by_user: Option<bool>,
     /// Ссылки команды (только в детали).
     #[serde(default, deserialize_with = "opt_string_lenient")]
     pub vk: Option<String>,
@@ -506,8 +509,13 @@ impl Client {
     /// Карточка одной сущности по `slug_url`. Человека и персонажа сервер находит и
     /// по голому id, команду нет (404).
     pub async fn entity(&self, kind: EntityKind, slug_url: &str) -> Result<EntityCard> {
-        self.get_data(Site::MangaLib, &format!("{}/{slug_url}", kind.path()), &())
-            .await
+        let fields = (kind == EntityKind::Team).then_some(("fields[]", "ignored_by_user"));
+        self.get_data(
+            Site::MangaLib,
+            &format!("{}/{slug_url}", kind.path()),
+            fields.as_slice(),
+        )
+        .await
     }
 
     /// Список или поиск пользователей. Для `Points` и `Moderators` сервер отдаёт всех

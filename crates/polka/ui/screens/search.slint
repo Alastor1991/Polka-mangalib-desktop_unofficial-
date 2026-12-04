@@ -1,0 +1,78 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Chip, CardGrid, RowList, TitleCardData, RowData, ListState } from "../widgets.slint";
+
+export enum SearchTab { titles, people, characters, teams, publishers, franchises, users }
+
+export global SearchState {
+    in-out property <string> query;
+    in property <SearchTab> tab;
+    in property <[string]> sorts;
+    in property <int> sort;
+    in property <[TitleCardData]> cards;
+    in property <[RowData]> rows;
+    in property <ListState> state;
+    callback edited();
+    callback submit();
+    callback tab-chosen(SearchTab);
+    callback sort-chosen(int);
+    callback open(int);
+    callback more();
+    callback retry();
+}
+
+component Tab inherits Chip {
+    in property <SearchTab> value;
+    selected: value == SearchState.tab;
+    clicked => { SearchState.tab-chosen(value); }
+}
+
+export component SearchScreen inherits VerticalLayout {
+    spacing: Theme.gap;
+    VerticalLayout {
+        padding-left: Theme.pad;
+        padding-right: Theme.pad;
+        padding-top: Theme.pad;
+        spacing: Theme.gap;
+        LineEdit {
+            placeholder-text: "Что найти?";
+            text <=> SearchState.query;
+            edited => { SearchState.edited(); }
+            accepted => { SearchState.submit(); }
+        }
+        FlexboxLayout {
+            spacing: Theme.gap / 2;
+            alignment: start;
+            Tab { text: "Тайтлы"; value: SearchTab.titles; }
+            Tab { text: "Люди"; value: SearchTab.people; }
+            Tab { text: "Персонажи"; value: SearchTab.characters; }
+            Tab { text: "Команды"; value: SearchTab.teams; }
+            Tab { text: "Издатели"; value: SearchTab.publishers; }
+            Tab { text: "Франшизы"; value: SearchTab.franchises; }
+            Tab { text: "Пользователи"; value: SearchTab.users; }
+        }
+        if SearchState.sorts.length > 0: FlexboxLayout {
+            spacing: Theme.gap / 2;
+            alignment: start;
+            for label[i] in SearchState.sorts: Chip {
+                text: label;
+                selected: SearchState.sort == i;
+                clicked => { SearchState.sort-chosen(i); }
+            }
+        }
+    }
+    if SearchState.tab != SearchTab.users: CardGrid {
+        vertical-stretch: 1;
+        items: SearchState.cards; state: SearchState.state;
+        open(i) => { SearchState.open(i); }
+        more => { SearchState.more(); }
+        retry => { SearchState.retry(); }
+    }
+    if SearchState.tab == SearchTab.users: RowList {
+        vertical-stretch: 1;
+        items: SearchState.rows; state: SearchState.state;
+        open(i) => { SearchState.open(i); }
+        more => { SearchState.more(); }
+        retry => { SearchState.retry(); }
+    }
+}

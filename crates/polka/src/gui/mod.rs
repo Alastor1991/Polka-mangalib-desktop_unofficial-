@@ -15,6 +15,7 @@ mod catalog;
 mod comments;
 mod docview;
 mod downloads;
+mod entity;
 mod extras;
 mod home;
 mod images;
@@ -24,6 +25,7 @@ mod models;
 mod ranobe;
 mod reader;
 mod rich;
+mod search;
 mod settings;
 mod title;
 
@@ -59,8 +61,7 @@ enum Route {
 impl Route {
     fn web_url(&self) -> Option<String> {
         match self {
-            Self::Title(..) => None,
-            Self::Entity(site, kind, slug) => Some(format!("{}/ru/{}/{}", site.origin(), kind.model(), slug)),
+            Self::Title(..) | Self::Entity(..) => None,
             Self::User(url) | Self::Topic(url) | Self::Collection(url) | Self::Dialog(url) => Some(url.clone()),
         }
     }
@@ -111,6 +112,8 @@ pub struct App {
     /// Раздел боковой панели, из которого открыли страницу.
     pub section: Screen,
     home: home::HomeView,
+    search: search::SearchView,
+    entity: Option<entity::EntityView>,
     pub catalog: catalog::Catalog,
     pub library: library::Library,
     pub downloads: downloads::Downloads,
@@ -189,6 +192,8 @@ pub fn run(core: Core) -> anyhow::Result<()> {
     let app = App {
         settings: settings::Settings::new(&core),
         home: home::HomeView::new(core.config.home_site, false),
+        search: search::SearchView::default(),
+        entity: None,
         catalog: catalog::Catalog::new(),
         library: library::Library::default(),
         downloads: downloads::Downloads::default(),
@@ -211,6 +216,8 @@ pub fn run(core: Core) -> anyhow::Result<()> {
     wire_nav(&ui);
     home::wire(&ui);
     catalog::wire(&ui);
+    search::wire(&ui);
+    entity::wire(&ui);
     title::wire(&ui);
     extras::wire(&ui);
     reader::wire(&ui);
@@ -297,8 +304,10 @@ impl App {
             Screen::Settings => settings::show,
             Screen::Home => home::show,
             Screen::Catalog => catalog::show,
+            Screen::Search => search::show,
             _ => return,
         };
+        search::leave(self);
         self.navigation.clear();
         self.close_page();
         self.images.forget_failed();
@@ -331,6 +340,7 @@ impl App {
         docview::close(self);
         comments::close(self);
         self.close_reader();
+        self.entity = None;
         self.title = None;
         self.dev_read = None;
     }
@@ -350,6 +360,7 @@ impl App {
             }
             return;
         }
+        search::leave(self);
         self.show_page();
     }
 
@@ -358,9 +369,14 @@ impl App {
         if let Some(Route::Title(site, slug)) = &self.navigation.route {
             title::open(self, *site, slug.clone());
             self.show(Screen::Title);
+        } else if let Some(Route::Entity(site, kind, slug)) = self.navigation.route.clone() {
+            self.show(Screen::Entity);
+            entity::open(self, site, kind, slug);
         } else {
             self.show(self.section);
-            if self.section == Screen::Library {
+            if self.section == Screen::Search {
+                search::show(self);
+            } else if self.section == Screen::Library {
                 library::reload(self);
             }
         }
@@ -383,9 +399,11 @@ impl App {
 
     /// Сайт, к которому относятся относительные ссылки открытого текста.
     fn doc_site(&self) -> Site {
-        self.doc
+        self.comments
             .as_ref()
-            .map(|d| d.site)
+            .map(|view| view.site)
+            .or_else(|| self.doc.as_ref().map(|d| d.site))
+            .or_else(|| self.entity.as_ref().map(|v| v.site))
             .or_else(|| self.title.as_ref().map(|t| t.site))
             .unwrap_or(Site::MangaLib)
     }
@@ -461,6 +479,11 @@ impl App {
         self.me = me;
         if changed {
             home::account_changed(self);
+            search::account_changed(self);
+            if self.entity.is_some() {
+                self.navigation.serial += 1;
+                self.show_page();
+            }
         }
         settings::show(self);
         let Some(user_id) = self.core.user_id else {
@@ -532,6 +555,8 @@ impl App {
         };
         home::image_ready(self, key, &image);
         catalog::image_ready(self, key, &image);
+        search::image_ready(self, key, &image);
+        entity::image_ready(self, key, &image);
         library::image_ready(self, key, &image);
         title::image_ready(self, key, &image);
         extras::image_ready(self, key, &image);
@@ -553,6 +578,7 @@ impl App {
         if let Ok(tab) = std::env::var("POLKA_DEV_TAB") {
             let screen = match tab.as_str() {
                 "home" => Screen::Home,
+                "search" => Screen::Search,
                 "library" => Screen::Library,
                 "downloads" => Screen::Downloads,
                 "settings" => Screen::Settings,
@@ -600,14 +626,16 @@ mod navigation_tests {
         nav.open(first.clone());
         let first_visit = nav.serial;
         let author = Route::Entity(Site::MangaLib, EntityKind::People, "17--author".into());
-        assert!(nav.open(author).is_some());
-        assert_eq!(nav.serial, first_visit);
+        assert!(nav.open(author.clone()).is_none());
+        assert_ne!(nav.serial, first_visit);
         nav.open(next.clone());
-        assert_eq!(nav.history, std::slice::from_ref(&first));
+        assert_eq!(nav.history, [first.clone(), author.clone()]);
         assert_eq!(nav.route.as_ref(), Some(&next));
         nav.open(Route::Title(Site::MangaLib, "56--third".into()));
         nav.back();
         assert_eq!(nav.route, Some(next));
+        nav.back();
+        assert_eq!(nav.route, Some(author));
         nav.back();
         assert_eq!(nav.route, Some(first));
         assert_ne!(nav.serial, first_visit);

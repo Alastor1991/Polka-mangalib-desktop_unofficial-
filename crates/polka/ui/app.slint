@@ -5,6 +5,8 @@ import { Theme } from "theme.slint";
 import { Toast, Icon, RowData } from "widgets.slint";
 import { DocPanel, DocState } from "doc.slint";
 import { HomeScreen, HomeState, HomeTab, HomeBlock } from "screens/home.slint";
+import { SearchScreen, SearchState, SearchTab } from "screens/search.slint";
+import { EntityScreen, EntityState } from "screens/entity.slint";
 import { CatalogScreen, CatalogState } from "screens/catalog.slint";
 import { TitleScreen, TitleState } from "screens/title.slint";
 import { ExtrasState, StatLine, ToggleLine, PeopleGroup, VoteInfo, ReviewRow } from "screens/title_extras.slint";
@@ -17,6 +19,8 @@ import { RichBlock } from "rich.slint";
 import { CommentsPanel, CommentsState, CommentRow } from "comments.slint";
 
 export { Nav, Screen, HomeState, HomeTab, HomeBlock, Theme, RowData, DocState, CatalogState, TitleState, ExtrasState, StatLine, ToggleLine, PeopleGroup, VoteInfo, ReviewRow, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock, CommentsState, CommentRow }
+
+export { SearchState, SearchTab, EntityState }
 
 component NavItem inherits Rectangle {
     in property <image> icon;
@@ -116,6 +120,12 @@ export component AppWindow inherits Window {
                         clicked => { Nav.go(Screen.catalog); }
                     }
                     NavItem {
+                        icon: @image-url("icons/search.svg");
+                        label: "Поиск";
+                        selected: Nav.section == Screen.search;
+                        clicked => { Nav.go(Screen.search); }
+                    }
+                    NavItem {
                         icon: @image-url("icons/library.svg");
                         label: "Библиотека";
                         selected: Nav.section == Screen.library;
@@ -154,6 +164,8 @@ export component AppWindow inherits Window {
             horizontal-stretch: 1;
             if Nav.screen == Screen.home: HomeScreen {}
             if Nav.screen == Screen.catalog: CatalogScreen {}
+            if Nav.screen == Screen.search: SearchScreen {}
+            if Nav.screen == Screen.entity: EntityScreen {}
             if Nav.screen == Screen.library: LibraryScreen {}
             if Nav.screen == Screen.downloads: DownloadsScreen {}
             if Nav.screen == Screen.settings: SettingsScreen {}

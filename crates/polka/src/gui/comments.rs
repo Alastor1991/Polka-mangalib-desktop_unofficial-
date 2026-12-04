@@ -30,7 +30,7 @@ const COLLAPSE_AT: usize = 4;
 pub struct CommentsView {
     /// Номер открытия панели: ответы для прежней панели не трогают новую.
     serial: u64,
-    site: Site,
+    pub(super) site: Site,
     section: CommentSection,
     /// Id комментария у каждой строки разметки.
     ids: Vec<u64>,
@@ -152,8 +152,8 @@ pub fn wire(ui: &AppWindow) {
     });
     s.on_toggle_subscription(|| app_do(toggle_subscription));
     s.on_link(|url| {
-        if url.starts_with("https://") || url.starts_with("http://") {
-            let _ = open::that_detached(url.as_str());
+        if url.starts_with("https://") || url.starts_with("http://") || url.starts_with('/') {
+            app_do(move |app| app.open_link(&url));
         }
     });
 }
