@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Btn, Chip, TextTab, StripArrow, SectionTitle, TabBar, TabItem, Card, Halftone, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
+import { Btn, Chip, TextTab, StripArrow, PaperPanel, SectionTitle, TabBar, TabItem, Card, Halftone, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export enum HomeTab { overview, latest, own, top, news }
@@ -35,43 +35,65 @@ export global HomeState {
 
 // Шапка блока и лента обложек. Стрелки листания стоят в шапке справа, а не
 // поверх обложек. Лента не прячется в `if`, иначе шапка не достанет до неё по id.
-component BlockHead inherits VerticalLayout {
+// В «Скринтоне» заголовок наклеен ярлыком на панель, а стрелки так же сидят
+// на её верхней кромке справа: `edge` – расстояние от блока до этой кромки.
+component BlockHead inherits Rectangle {
     in property <length> inset;
     in property <string> heading;
+    in property <length> edge;
     in property <string> group;
     in property <[TitleCardData]> cards;
     callback open(int);
-    spacing: Theme.gap - 4px;
-    if root.heading != "": HorizontalLayout {
-        padding-left: root.inset + 4px;
-        padding-right: root.inset;
-        spacing: Theme.gap;
-        Heading { text: root.heading; }
-        Rectangle { horizontal-stretch: 1; }
-        if root.cards.length > 0 && (strip.can-prev || strip.can-next): HorizontalLayout {
-            spacing: 10px;
-            alignment: end;
-            // Недоступная стрелка не рисуется: выключенная кнопка выглядела сломанной.
-            if strip.can-prev: StripArrow {
-                glyph: "‹"; accessible-label: "Листать влево";
-                clicked => { strip.prev(); }
-            }
-            if strip.can-next: StripArrow {
-                glyph: "›"; accessible-label: "Листать вправо";
-                clicked => { strip.next(); }
+    property <bool> arrows: root.cards.length > 0 && (strip.can-prev || strip.can-next);
+    VerticalLayout {
+        spacing: Theme.gap - 4px;
+        if !Theme.tone && root.heading != "": HorizontalLayout {
+            padding-left: root.inset + 4px;
+            padding-right: root.inset;
+            spacing: Theme.gap;
+            Heading { text: root.heading; }
+            Rectangle { horizontal-stretch: 1; }
+            if root.arrows: arrow-row := HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                // Недоступная стрелка не рисуется: выключенная кнопка выглядела сломанной.
+                if strip.can-prev: StripArrow {
+                    glyph: "‹"; accessible-label: "Листать влево";
+                    clicked => { strip.prev(); }
+                }
+                if strip.can-next: StripArrow {
+                    glyph: "›"; accessible-label: "Листать вправо";
+                    clicked => { strip.next(); }
+                }
             }
         }
+        if root.group != "": HorizontalLayout {
+            padding-left: root.inset + 4px;
+            Dim { text: root.group; }
+        }
+        strip := CardStrip {
+            visible: root.cards.length > 0;
+            height: root.cards.length > 0 ? Theme.card-height + 2 * self.bleed : 0px;
+            items: root.cards;
+            overlay-arrows: false;
+            open(i) => { root.open(i); }
+        }
     }
-    if root.group != "": HorizontalLayout {
-        padding-left: root.inset + 4px;
-        Dim { text: root.group; }
-    }
-    strip := CardStrip {
-        visible: root.cards.length > 0;
-        height: root.cards.length > 0 ? Theme.card-height + 2 * self.bleed : 0px;
-        items: root.cards;
-        overlay-arrows: false;
-        open(i) => { root.open(i); }
+    if Theme.tone && root.arrows: Rectangle {
+        x: root.width - self.width - root.inset;
+        y: -root.edge - 22px;
+        width: (strip.can-prev ? 54px : 0px) + (strip.can-next ? 44px : 0px);
+        height: 44px;
+        if strip.can-prev: StripArrow {
+            x: 0px;
+            glyph: "‹"; accessible-label: "Листать влево";
+            clicked => { strip.prev(); }
+        }
+        if strip.can-next: StripArrow {
+            x: parent.width - self.width;
+            glyph: "›"; accessible-label: "Листать вправо";
+            clicked => { strip.next(); }
+        }
     }
 }
 
@@ -85,30 +107,19 @@ component Overview inherits ScrollView {
     body := VerticalLayout {
         width: root.visible-width;
         padding-left: Theme.pad;
-        padding-right: Theme.pad + 6px;
+        // В «Скринтоне» справа место под сдвинутые листы стопки.
+        padding-right: Theme.pad + (Theme.tone ? 14px : 6px);
         padding-top: 24px;
         padding-bottom: Theme.pad;
         alignment: start;
-        spacing: 28px;
+        spacing: Theme.tone ? 44px : 28px;
         // Каждый блок лежит в своей панели. В «Экспрессиве» это тональный
         // контейнер с асимметричным скруглением, в «Скринтоне» панель манги:
         // рамка тушью и жёсткая тень. Окно, лист, панель и обложки дают слои.
-        for block[b] in HomeState.blocks: Rectangle {
-          background: Theme.panel;
-          border-top-left-radius: Theme.tone ? 0px : 32px;
-          border-top-right-radius: Theme.tone ? 0px : 32px;
-          border-bottom-right-radius: Theme.tone ? 0px : 32px;
-          border-bottom-left-radius: Theme.tone ? 0px : 64px;
-          border-width: Theme.tone ? Theme.stroke : 0px;
-          border-color: Theme.ink;
-          // В ночной печати у панели только рамка: светлая сплошная тень
-          // читалась как вторая обводка.
-          drop-shadow-offset-x: Theme.tone && !Theme.dark ? 6px : 0px;
-          drop-shadow-offset-y: Theme.tone ? (Theme.dark ? 0px : 6px) : Theme.dark ? 0px : 2px;
-          drop-shadow-blur: Theme.tone ? 0px : Theme.dark ? 0px : 8px;
-          drop-shadow-color: Theme.tone ? (Theme.dark ? transparent : Theme.ink) : Theme.elevation.transparentize(60%);
+        for block[b] in HomeState.blocks: panel := PaperPanel {
+          label: block.heading;
           VerticalLayout {
-            padding-top: 20px;
+            padding-top: 20px + panel.label-room;
             padding-bottom: 12px;
             padding-left: 8px;
             padding-right: 8px;
@@ -116,6 +127,7 @@ component Overview inherits ScrollView {
             BlockHead {
                 inset: root.inset;
                 heading: block.heading;
+                edge: 20px + panel.label-room;
                 group: block.group;
                 cards: block.cards;
                 open(i) => { HomeState.open-block(b, i); }

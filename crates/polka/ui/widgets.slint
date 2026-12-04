@@ -895,3 +895,55 @@ export component TextTab inherits Rectangle {
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
+
+// Панель раздела. В «Экспрессиве» это тональный контейнер с асимметричным
+// скруглением. В «Скринтоне» стопка бумаги: под лицевым листом в рамке тушью
+// лежат ещё два листа со сдвигом, нижний отбрасывает жёсткую тень, а название
+// раздела наклеено ярлыком поверх верхней кромки.
+export component PaperPanel inherits Rectangle {
+    in property <string> label;
+    // Место сверху под ярлык. Содержимое панели отступает на него само.
+    out property <length> label-room: Theme.tone && root.label != "" ? 18px : 0px;
+    if Theme.tone: Rectangle {
+        x: 12px; y: 12px; width: root.width; height: root.height;
+        background: Theme.dark ? #000000 : Theme.ink;
+    }
+    if Theme.tone: Rectangle {
+        x: 6px; y: 6px; width: root.width; height: root.height;
+        background: Theme.dark ? #2C2925 : #E4DCCB;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+    Rectangle {
+        width: root.width; height: root.height;
+        background: Theme.panel;
+        border-top-left-radius: Theme.tone ? 0px : 32px;
+        border-top-right-radius: Theme.tone ? 0px : 32px;
+        border-bottom-right-radius: Theme.tone ? 0px : 32px;
+        border-bottom-left-radius: Theme.tone ? 0px : 64px;
+        border-width: Theme.tone ? Theme.stroke : 0px;
+        border-color: Theme.ink;
+        drop-shadow-offset-y: !Theme.tone && !Theme.dark ? 2px : 0px;
+        drop-shadow-blur: !Theme.tone && !Theme.dark ? 8px : 0px;
+        drop-shadow-color: !Theme.tone && !Theme.dark ? Theme.elevation.transparentize(60%) : transparent;
+    }
+    @children
+    if Theme.tone && root.label != "": Rectangle {
+        x: 20px; y: -14px;
+        height: 34px;
+        width: plate.preferred-width + 28px;
+        background: Theme.ink;
+        drop-shadow-offset-x: 4px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: Theme.red;
+        plate := Text {
+            text: root.label.to-uppercase();
+            font-family: Theme.font-display;
+            font-size: 17px;
+            font-weight: 900;
+            color: Theme.paper;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
