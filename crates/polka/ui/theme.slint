@@ -69,7 +69,8 @@ export global Theme {
     out property <color> yellow: #FFD23F;
 
     // --- Цвета. Имена прежние, экраны их уже используют ---
-    out property <color> bg: tone ? paper : scheme.surface;
+    // В «Экспрессиве» фон окна темнее листа с содержимым, чтобы лист читался слоем.
+    out property <color> bg: tone ? paper : dark ? scheme.surface.darker(40%) : scheme.surface-container;
     out property <color> surface: tone ? paper-light : scheme.surface-container-low;
     out property <color> surface-2: tone ? (dark ? #2A2723 : #E6DFD0) : scheme.surface-container;
     out property <color> surface-3: tone ? (dark ? #36322C : #D9D0BE) : scheme.surface-container-high;
@@ -123,6 +124,12 @@ export global Theme {
     out property <color> shadow-accent: red;
     // Растр поверх панелей и обложек.
     out property <bool> halftone: tone;
+    // Слои. В «Экспрессиве» мягкая тень с оттенком схемы, в «Скринтоне»
+    // тень из растровых точек, сдвинутая вправо вниз, как в печатной манге.
+    out property <color> elevation: dark ? #000000B0 : scheme.primary.darker(60%).transparentize(70%);
+    out property <color> halftone-shadow: dark ? #000000 : ink;
+    // Подложка под содержимым справа от панели разделов.
+    out property <color> sheet: tone ? paper : dark ? scheme.surface-container-low : scheme.surface;
 
     // --- Шрифты ---
     // Заголовки, крупные цифры, кнопки.

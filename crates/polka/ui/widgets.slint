@@ -33,11 +33,13 @@ export component Btn inherits Rectangle {
     border-width: Theme.tone ? (primary || secondary ? Theme.stroke : Theme.stroke-thin)
         : kind == BtnKind.danger ? 1px : 0px;
     border-color: Theme.tone ? Theme.ink : Theme.danger;
-    property <length> shadow-size: enabled && primary && Theme.tone ? 5px : 0px;
+    property <length> shadow-size: enabled && primary && Theme.tone ? (touch.pressed ? 2px : 5px) : 0px;
+    property <bool> soft: enabled && primary && !Theme.tone;
     drop-shadow-offset-x: shadow-size;
-    drop-shadow-offset-y: shadow-size;
-    drop-shadow-color: shadow-size > 0px ? Theme.shadow-color : transparent;
-    opacity: touch.pressed ? 0.85 : 1.0;
+    drop-shadow-offset-y: soft ? (hover ? 6px : 3px) : shadow-size;
+    drop-shadow-blur: soft ? (hover ? 16px : 10px) : 0px;
+    drop-shadow-color: shadow-size > 0px ? Theme.shadow-color : soft ? Theme.elevation : transparent;
+    opacity: touch.pressed && !Theme.tone ? 0.85 : 1.0;
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { if (enabled) { clicked(); } }
@@ -83,6 +85,9 @@ export component Chip inherits Rectangle {
     background: selected ? (Theme.tone ? Theme.ink : Theme.scheme.secondary-container) : hover ? Theme.surface-2 : transparent;
     border-width: selected ? 0px : 1px;
     border-color: Theme.stroke-color;
+    drop-shadow-offset-x: selected && Theme.tone ? 3px : 0px;
+    drop-shadow-offset-y: selected && Theme.tone ? 3px : 0px;
+    drop-shadow-color: selected && Theme.tone ? Theme.shadow-accent : transparent;
     accessible-role: button;
     accessible-label: text;
     accessible-checked: selected;
@@ -138,6 +143,10 @@ export component TabItem inherits Rectangle {
     min-width: label.preferred-width + (Theme.tone ? 28px : 32px);
     border-radius: Theme.pill ? self.height / 2 : 0px;
     background: selected ? Theme.selected-bg : touch.has-hover ? Theme.surface-2 : transparent;
+    drop-shadow-offset-x: selected && Theme.tone ? 3px : 0px;
+    drop-shadow-offset-y: selected ? (Theme.tone ? 3px : 2px) : 0px;
+    drop-shadow-blur: selected && !Theme.tone ? 8px : 0px;
+    drop-shadow-color: !selected ? transparent : Theme.tone ? Theme.shadow-accent : Theme.elevation;
     accessible-role: tab;
     accessible-label: text;
     accessible-item-selected: selected;
@@ -177,11 +186,23 @@ export component Tag inherits Rectangle {
 export component Halftone inherits Rectangle {
     in property <color> ink: Theme.ink;
     in property <float> density: 0.3;
-    if Theme.halftone: Image {
+    // Мелкий растр для теней: в узкой полосе он читается как тень, а не как пунктир.
+    in property <bool> fine;
+    if Theme.halftone && !root.fine: Image {
         width: root.width;
         height: root.height;
         image-fit: preserve;
         source: @image-url("textures/halftone.png");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        colorize: root.ink;
+        opacity: root.density;
+    }
+    if Theme.halftone && root.fine: Image {
+        width: root.width;
+        height: root.height;
+        image-fit: preserve;
+        source: @image-url("textures/halftone-fine.png");
         horizontal-tiling: repeat;
         vertical-tiling: repeat;
         colorize: root.ink;
@@ -295,7 +316,24 @@ export component TitleCard inherits Rectangle {
         spacing: 6px;
         Rectangle {
             height: Theme.card-cover-height - 8px;
+            // Тень обложки. В «Скринтоне» это растр со сдвигом, при наведении
+            // он отходит дальше, будто обложку приподняли над страницей.
+            if Theme.tone: Rectangle {
+                x: root.hover ? 11px : 8px;
+                y: root.hover ? 11px : 8px;
+                width: parent.width;
+                height: parent.height;
+                Halftone { ink: Theme.halftone-shadow; density: 0.85; fine: true; }
+            }
+            if !Theme.tone: Rectangle {
+                border-radius: Theme.radius-cover;
+                background: Theme.surface-2;
+                drop-shadow-offset-y: root.hover ? 12px : 6px;
+                drop-shadow-blur: root.hover ? 26px : 16px;
+                drop-shadow-color: Theme.elevation;
+            }
             Cover {
+                y: root.hover && !Theme.tone ? -3px : 0px;
                 source: root.data.cover;
                 loaded: root.data.has-cover;
                 placeholder: root.data.name;

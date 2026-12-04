@@ -9,7 +9,7 @@ import "fonts/Unbounded.ttf";
 import { Nav, Screen } from "nav.slint";
 import { Palette, ScrollView } from "std-widgets.slint";
 import { Theme, Look, Scheme } from "theme.slint";
-import { Toast, Icon, RowData } from "widgets.slint";
+import { Toast, Icon, RowData, Halftone } from "widgets.slint";
 import { DocPanel, DocState } from "doc.slint";
 import { HomeScreen, HomeState, HomeTab, HomeBlock } from "screens/home.slint";
 import { CatalogScreen, CatalogState } from "screens/catalog.slint";
@@ -98,7 +98,7 @@ export component AppWindow inherits Window {
     HorizontalLayout {
         if !fullscreen-reader: Rectangle {
             width: Theme.nav-width;
-            background: Theme.tone ? Theme.ink : Theme.scheme.surface;
+            background: Theme.tone ? Theme.ink : Theme.bg;
             // Главная, Каталог, Поиск, Библиотека, Загрузки, Уведомления, Сообщения, Форум, Подборки, Карточки.
             // Внизу идут Профиль, Справка, Настройки и имя вошедшего.
             ScrollView {
@@ -185,6 +185,19 @@ export component AppWindow inherits Window {
         }
         Rectangle {
             horizontal-stretch: 1;
+            // Слой содержимого над окном. В «Экспрессиве» это лист светлее фона
+            // со скруглённым углом и мягкой тенью, в «Скринтоне» бумага, на
+            // которую панель разделов отбрасывает растровую тень.
+            if !fullscreen-reader && !Theme.tone: Rectangle {
+                background: Theme.sheet;
+                border-top-left-radius: 32px;
+                drop-shadow-blur: 24px;
+                drop-shadow-color: Theme.elevation;
+            }
+            if !fullscreen-reader && Theme.tone: Halftone {
+                x: 0px; width: 12px;
+                ink: Theme.halftone-shadow; density: 0.5; fine: true;
+            }
             if Nav.screen == Screen.home: HomeScreen {}
             if Nav.screen == Screen.catalog: CatalogScreen {}
             if Nav.screen == Screen.library: LibraryScreen {}
