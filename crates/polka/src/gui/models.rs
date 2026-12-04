@@ -112,7 +112,7 @@ pub fn title_card(t: &TitleShort) -> TitleCardData {
         .rating
         .as_ref()
         .filter(|r| r.average > 0.0)
-        .map(|r| format!("★ {:.1}", r.average))
+        .map(|r| format!("{:.1}/10", r.average))
         .unwrap_or_default();
     let badge = t
         .age_restriction

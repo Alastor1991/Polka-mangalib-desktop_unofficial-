@@ -33,6 +33,14 @@ pub fn cache_dir() -> PathBuf {
     xdg("XDG_CACHE_HOME", ".cache")
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    #[default]
+    Expressive,
+    Screentone,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -64,6 +72,7 @@ pub struct Config {
     pub auto_skip: Vec<String>,
     /// Сайт, выбранный на главной.
     pub home_site: libsocial::Site,
+    pub look: Look,
     /// Тёмная тема окна. По умолчанию включена.
     pub dark_theme: bool,
     /// Размер шрифта в читалке ранобэ, точки.
@@ -86,6 +95,7 @@ impl Default for Config {
             oauth_redirect_uri: None,
             auto_skip: Vec::new(),
             home_site: libsocial::Site::MangaLib,
+            look: Look::default(),
             dark_theme: true,
             ranobe_font_size: 18,
         }
@@ -176,6 +186,16 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
     use libsocial::Site;
+
+    #[test]
+    fn look_in_old_and_saved_settings() {
+        let mut config: Config = toml::from_str("dark_theme = false").unwrap();
+        assert_eq!(config.look, Look::Expressive);
+        config.look = Look::Screentone;
+        let saved = toml::to_string(&config).unwrap();
+        assert!(saved.contains("look = \"screentone\""));
+        assert_eq!(toml::from_str::<Config>(&saved).unwrap().look, Look::Screentone);
+    }
 
     #[test]
     fn home_site_in_old_and_saved_settings() {

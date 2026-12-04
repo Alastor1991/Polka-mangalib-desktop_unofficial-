@@ -1,7 +1,7 @@
 // Настройки: аккаунт, вид, сеть, загрузки.
 import { LineEdit, ComboBox, ScrollView, Switch } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Btn, BtnKind, Card, Heading, Dim, FormRow } from "../widgets.slint";
+import { Btn, BtnKind, Chip, Heading, Dim, FormRow } from "../widgets.slint";
 
 export global SettingsState {
     in property <bool> logged-in;
@@ -31,9 +31,38 @@ export global SettingsState {
     callback quality-chosen(int);
     callback concurrency-chosen(int);
     callback skip-toggled(int, bool);
+    callback look-chosen(int);
     callback theme-toggled(bool);
     callback save();
     callback open-library();
+}
+
+component DarkSwitch inherits Rectangle {
+    in property <string> label;
+    width: 48px; height: 28px;
+    border-radius: Theme.pill ? 14px : 0px;
+    border-width: Theme.stroke-thin;
+    border-color: Theme.stroke-color;
+    background: Theme.dark ? Theme.selected-bg : Theme.surface-2;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checked: Theme.dark;
+    accessible-action-default => { root.toggle(); }
+    function toggle() { SettingsState.theme-toggled(!Theme.dark); }
+    Rectangle {
+        width: 18px; height: self.width;
+        x: Theme.dark ? parent.width - self.width - 5px : 5px;
+        border-radius: Theme.pill ? 9px : 0px;
+        background: Theme.dark ? Theme.selected-fg : Theme.text;
+    }
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) { root.toggle(); return accept; }
+            reject
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.toggle(); } }
 }
 
 export component SettingsScreen inherits Rectangle {
@@ -64,11 +93,15 @@ export component SettingsScreen inherits Rectangle {
 
             Heading { text: "Вид"; }
             FormRow {
-                label: "Тёмная тема";
-                Switch {
-                    checked: Theme.dark;
-                    toggled => { SettingsState.theme-toggled(self.checked); }
-                }
+                alignment: start;
+                label: "Оформление";
+                Chip { text: "Экспрессив"; selected: !Theme.tone; clicked => { SettingsState.look-chosen(0); } }
+                Chip { text: "Скринтон"; selected: Theme.tone; clicked => { SettingsState.look-chosen(1); } }
+            }
+            FormRow {
+                alignment: start;
+                label: Theme.tone ? "Ночная печать" : "Тёмная тема";
+                DarkSwitch { label: parent.label; }
             }
 
             Heading { text: "Сеть"; }
