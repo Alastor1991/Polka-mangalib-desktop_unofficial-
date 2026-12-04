@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use libsocial::Site;
+use libsocial::comments::Target;
 use libsocial::models::Chapter;
 use libsocial::ranobe::RanobeChapter;
 
@@ -12,7 +13,7 @@ use crate::Core;
 use crate::db::Progress;
 use crate::library::{CHAPTER_MARKER, ChapterImages, chapter_key, find_page};
 use crate::paging::Ticket;
-use crate::reader::{ReaderStart, Source};
+use crate::reader::{ChapterReactions, ReaderStart, Source};
 use crate::sync::Mark;
 
 /// Скачанная глава: текст с путями к файлам картинок и картинки, которых на диске нет.
@@ -60,10 +61,16 @@ pub struct RanobeSession {
     start: ReaderStart,
     opened: Ticket,
     text: Option<RanobeChapter>,
+    /// Лайк текущей главы. Приходит с ответом сервера (`take_chapter`). У скачанной
+    /// главы его нет, пока главу не запросили: число из файла давно устарело.
+    reactions: Option<ChapterReactions>,
     /// Абзац, который оболочка уже показала. Загрузка текста сама по себе не означает прочтения.
     paragraph: Option<u32>,
     /// После возврата к началу абзац 1 становится явным местом читателя.
     read_past_start: bool,
+    /// Сохранённый абзац, который первый показ начала главы оставил на месте. Если
+    /// читатель закроет главу, не дойдя до него, в закладку уйдёт он, а не начало.
+    kept: Option<u32>,
 }
 
 impl RanobeSession {
@@ -76,8 +83,10 @@ impl RanobeSession {
             start,
             opened: Ticket::new(),
             text: None,
+            reactions: None,
             paragraph: None,
             read_past_start: false,
+            kept: None,
         })
     }
 
@@ -93,9 +102,60 @@ impl RanobeSession {
         chapter_key(self.chapter().id, self.branch())
     }
 
+    /// Id перевода в выбранной ветке по списку глав.
+    fn listed_item(&self) -> Option<u64> {
+        self.chapter().branch(self.branch()).map(|b| b.id)
+    }
+
+    /// Id перевода текущей главы: его ждут лайк, комментарии и отметка о прочтении.
+    /// Пока текста нет, берётся из списка глав.
+    pub fn chapter_id(&self) -> u64 {
+        match &self.text {
+            Some(text) => text.id,
+            None => self.listed_item().unwrap_or(self.chapter().id),
+        }
+    }
+
+    /// Комментарии ко всей главе, как у `ReaderSession::chapter_comments`.
+    pub fn chapter_comments(&self) -> Target {
+        Target::Chapter {
+            chapter_id: self.chapter_id(),
+            page: None,
+        }
+    }
+
+    pub fn has_prev(&self) -> bool {
+        self.start.index > 0
+    }
+
+    pub fn has_next(&self) -> bool {
+        self.start.index + 1 < self.start.chapters.len()
+    }
+
     /// Текст для показа. `block_of_paragraph` укажет, куда прокрутить к сохранённому абзацу.
     pub fn text(&self) -> Option<&RanobeChapter> {
         self.text.as_ref()
+    }
+
+    /// Лайк главы. Нажатие и ответы сервера – через `ChapterReactions` (`toggle_like`,
+    /// `like_saved`, `like_failed`), как в читалке манги.
+    pub fn reactions(&self) -> Option<&ChapterReactions> {
+        self.reactions.as_ref()
+    }
+
+    pub fn reactions_mut(&mut self) -> Option<&mut ChapterReactions> {
+        self.reactions.as_mut()
+    }
+
+    /// Снова открывает текущую главу после ошибки, не теряя места. Если текст уже
+    /// показан, ничего не меняется. Иначе глава открывается заново с новой меткой:
+    /// пока текста не было, место в базе не менялось, поэтому сохранённый абзац тот
+    /// же. В отличие от `go`, закладка при этом не отправляется.
+    pub fn retry(&mut self, core: &Core) -> (Source, Option<u32>) {
+        if self.text.is_some() {
+            return (Source::Ready, self.kept.or(self.paragraph));
+        }
+        self.open_chapter(core)
     }
 
     /// Открывает выбранную главу и возвращает сохранённый абзац для прокрутки.
@@ -103,7 +163,9 @@ impl RanobeSession {
         self.opened = Ticket::new();
         self.paragraph = None;
         self.read_past_start = false;
+        self.kept = None;
         self.text = None;
+        self.reactions = None;
         let resume = core
             .db
             .progress(Site::RanobeLib, &self.start.slug, &self.key())
@@ -113,6 +175,10 @@ impl RanobeSession {
             .and_then(|p| u32::try_from(p.position).ok());
         if let Some(dir) = self.start.local.get(&self.chapter().id) {
             match local_chapter(dir) {
+                // Переводчик заменил перевод, а на диске старый: его место и отметка
+                // ушли бы не той главе. Без сети список глав собран из самих загрузок,
+                // поэтому сверять не с чем.
+                Ok(local) if !self.start.offline && local.chapter.check_item_id(self.listed_item()).is_err() => {}
                 Ok(mut local) => {
                     // Без сети картинку, которую не скачали, не показать: она убирается
                     // из текста. В сети у неё остаётся адрес сайта, и оболочка грузит
@@ -153,11 +219,24 @@ impl RanobeSession {
         })
     }
 
+    /// Текст с сервера. Скачанная глава свой текст не меняет: её запрашивают ради
+    /// лайка. Лайк берётся, если его ещё нет, поэтому повторный ответ не стирает
+    /// нажатие в пути. Ответ на запрос, ушедший до последнего открытия главы, даёт
+    /// `false`.
     pub fn take_chapter(&mut self, ticket: Ticket, chapter: RanobeChapter) -> bool {
-        if ticket != self.opened || self.text.is_some() {
+        if ticket != self.opened {
             return false;
         }
-        self.text = Some(chapter);
+        if self.reactions.as_ref().is_none_or(|r| r.chapter_id != chapter.id) {
+            self.reactions = Some(ChapterReactions::likes(
+                chapter.id,
+                chapter.likes_count,
+                chapter.is_liked,
+            ));
+        }
+        if self.text.is_none() {
+            self.text = Some(chapter);
+        }
         true
     }
 
@@ -186,6 +265,7 @@ impl RanobeSession {
             && text.spans.iter().any(|span| span.contains(saved))
         {
             self.paragraph = Some(1);
+            self.kept = Some(saved);
             return Ok(());
         }
         let viewed = finished && !previous.is_some_and(|p| p.finished);
@@ -200,6 +280,7 @@ impl RanobeSession {
             },
         )?;
         self.paragraph = Some(paragraph);
+        self.kept = None;
         self.read_past_start |= paragraph > 1;
         if viewed {
             core.sync.push(Mark::ChapterViewed {
@@ -216,7 +297,10 @@ impl RanobeSession {
         if let (Some(text), Some(paragraph)) = (&self.text, self.paragraph) {
             let mut place = text.bookmark_place(self.chapter().item_number, paragraph);
             if !self.read_past_start {
-                place.progress = None;
+                // Сохранённый абзац, до которого читатель не долистал, уходит как есть:
+                // иначе сайт получил бы начало главы, а на устройстве было бы прежнее
+                // место. Без него – автоотметка начала (см. `sync`).
+                place.progress = self.kept.map(|p| p.to_string());
             }
             core.sync.push(Mark::Place {
                 site: Site::RanobeLib,
@@ -531,6 +615,193 @@ mod tests {
         s.close(&core);
         assert_eq!(core.db.progress(Site::RanobeLib, "7--x", "c1-b42").unwrap(), None);
         assert!(core.db.pending_marks(10).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    fn dir(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("polka-ranobe-session-{name}-{}", std::process::id()))
+    }
+
+    fn start() -> ReaderStart {
+        let chapter = |id: u64| {
+            serde_json::from_value(json!({
+                "id": id, "volume": "1", "number": id, "item_number": id,
+                "branches": [{"id": 100 + id, "branch_id": 42, "restricted_view": {"is_open": true}}]
+            }))
+            .unwrap()
+        };
+        ReaderStart {
+            site: Site::RanobeLib,
+            slug: "7--x".into(),
+            title_id: 7,
+            title: "Книга".into(),
+            chapters: vec![chapter(1), chapter(2), chapter(3)],
+            branches: HashMap::from([(1, Some(42)), (2, Some(42)), (3, Some(42))]),
+            local: HashMap::new(),
+            index: 0,
+            offline: false,
+        }
+    }
+
+    fn text(id: u64, likes: u64, liked: bool) -> RanobeChapter {
+        RanobeChapter::from_value(&json!({
+            "id": id, "likes_count": likes, "is_liked": liked,
+            "content": "<p>Один</p><p>Два</p><p>Три</p><p>Четыре</p>"
+        }))
+        .unwrap()
+    }
+
+    fn progress(core: &Core, position: u64) {
+        core.db
+            .save_progress(
+                Site::RanobeLib,
+                "7--x",
+                "c1-b42",
+                Progress {
+                    position,
+                    total: 4,
+                    finished: false,
+                },
+            )
+            .unwrap();
+    }
+
+    fn queued_place(core: &Core) -> libsocial::Place {
+        let marks = core.db.pending_marks(10).unwrap();
+        assert_eq!(marks.len(), 1, "{marks:?}");
+        match serde_json::from_str::<Mark>(&marks[0].1).unwrap() {
+            Mark::Place { place, .. } => place,
+            other => panic!("не место: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn closing_before_scroll_sends_kept_paragraph() {
+        let dir = dir("kept");
+        let core = Core::for_tests(&dir, "http://127.0.0.1:9/api");
+        // На устройстве место в абзаце 3, в очереди отметок пусто.
+        progress(&core, 3);
+        let mut s = RanobeSession::new(start()).unwrap();
+        assert_eq!(s.open_chapter(&core).1, Some(3));
+        let (ticket, _) = s.fetch_chapter(&core);
+        assert!(s.take_chapter(ticket, text(101, 0, false)));
+        // Показано начало, читатель закрыл главу до прокрутки к абзацу 3.
+        s.record_paragraph(&core, 1).unwrap();
+        s.close(&core);
+        let place = queued_place(&core);
+        assert_eq!((place.item_id, place.progress.as_deref()), (101, Some("3")));
+        assert_eq!(
+            core.db
+                .progress(Site::RanobeLib, "7--x", "c1-b42")
+                .unwrap()
+                .unwrap()
+                .position,
+            3
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn downloaded_other_translation_is_not_shown_online() {
+        let dir = dir("other-translation");
+        let core = Core::for_tests(&dir, "http://127.0.0.1:9/api");
+        let chapter_dir = dir.join("глава");
+        std::fs::create_dir_all(&chapter_dir).unwrap();
+        // На диске перевод 999, а в списке глав у ветки 42 перевод 101.
+        let data = json!({"id": 999, "content": "<p>Старый перевод</p>"});
+        std::fs::write(chapter_dir.join(CHAPTER_MARKER), serde_json::to_vec(&data).unwrap()).unwrap();
+        let mut st = start();
+        st.local.insert(1, chapter_dir.clone());
+        let mut s = RanobeSession::new(st.clone()).unwrap();
+        assert!(matches!(s.open_chapter(&core), (Source::Remote, None)));
+        assert!(s.text().is_none());
+        // Без сети список собран из самих загрузок, глава открывается с диска.
+        st.offline = true;
+        let mut s = RanobeSession::new(st).unwrap();
+        assert!(matches!(s.open_chapter(&core), (Source::Ready, None)));
+        assert_eq!(s.text().unwrap().id, 999);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn likes_comments_and_neighbours() {
+        let dir = dir("likes");
+        let core = Core::for_tests(&dir, "http://127.0.0.1:9/api");
+        let chapter_dir = dir.join("глава");
+        std::fs::create_dir_all(&chapter_dir).unwrap();
+        let data = json!({"id": 101, "likes_count": 1, "is_liked": false, "content": "<p>С диска</p>"});
+        std::fs::write(chapter_dir.join(CHAPTER_MARKER), serde_json::to_vec(&data).unwrap()).unwrap();
+        let mut st = start();
+        st.local.insert(1, chapter_dir);
+        let mut s = RanobeSession::new(st).unwrap();
+        assert!(!s.has_prev() && s.has_next());
+        assert!(matches!(s.open_chapter(&core), (Source::Ready, None)));
+        // Число лайков из файла устарело: лайк появляется только с ответом сервера.
+        assert!(s.reactions().is_none());
+        assert_eq!(
+            s.chapter_comments(),
+            Target::Chapter {
+                chapter_id: 101,
+                page: None
+            }
+        );
+        let (ticket, _) = s.fetch_chapter(&core);
+        assert!(s.take_chapter(ticket, text(101, 5, false)));
+        assert_eq!(s.text().unwrap().doc.plain_text(), "С диска");
+        let r = s.reactions_mut().unwrap();
+        assert_eq!((r.chapter_id, r.likes, r.liked), (101, 5, false));
+        assert!(r.toggle_like());
+        assert_eq!((r.liked, r.likes), (true, 6));
+        assert!(!r.toggle_like());
+        // Повторный ответ той же загрузки не стирает лайк в пути.
+        assert!(s.take_chapter(ticket, text(101, 5, false)));
+        let r = s.reactions_mut().unwrap();
+        assert!(r.liked);
+        r.like_failed(101);
+        assert_eq!((r.liked, r.likes), (false, 5));
+
+        assert!(s.go(&core, 1).is_some());
+        assert!(s.has_prev() && s.has_next());
+        assert!(s.reactions().is_none());
+        assert_eq!(s.chapter_id(), 102);
+        assert!(s.go(&core, 1).is_some());
+        assert!(s.has_prev() && !s.has_next());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn retry_after_error_keeps_place() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::path("/api/manga/7--x/chapter"))
+            .respond_with(wiremock::ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let dir = dir("retry");
+        let core = Core::for_tests(&dir, &format!("{}/api", server.uri()));
+        progress(&core, 2);
+        let mut s = RanobeSession::new(start()).unwrap();
+        assert!(matches!(s.open_chapter(&core), (Source::Remote, Some(2))));
+        let (failed, fetch) = s.fetch_chapter(&core);
+        // Сервер ответил ошибкой.
+        assert!(fetch.await.is_err());
+        assert!(matches!(s.retry(&core), (Source::Remote, Some(2))));
+        assert!(core.db.pending_marks(10).unwrap().is_empty());
+        assert!(!s.take_chapter(failed, text(101, 0, false)));
+        let (ticket, _) = s.fetch_chapter(&core);
+        assert!(s.take_chapter(ticket, text(101, 0, false)));
+        s.record_paragraph(&core, 2).unwrap();
+        s.record_paragraph(&core, 3).unwrap();
+        // Текст уже показан: повтор ничего не сбрасывает.
+        assert!(matches!(s.retry(&core), (Source::Ready, Some(3))));
+        assert!(s.text().is_some());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

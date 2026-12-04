@@ -307,10 +307,18 @@ pub struct ChapterReactions {
 impl ChapterReactions {
     pub fn of(chapter_id: u64, chapter: &ChapterPages) -> ChapterReactions {
         ChapterReactions {
-            chapter_id,
-            likes: chapter.likes_count.unwrap_or(0),
-            liked: chapter.is_liked,
             translation: chapter.translation_quality_rating.clone(),
+            ..Self::likes(chapter_id, chapter.likes_count.unwrap_or(0), chapter.is_liked)
+        }
+    }
+
+    /// Только лайк, без оценки перевода: так их отдаёт глава ранобэ.
+    pub fn likes(chapter_id: u64, likes: u64, liked: bool) -> ChapterReactions {
+        ChapterReactions {
+            chapter_id,
+            likes,
+            liked,
+            translation: None,
             like_before: None,
         }
     }

@@ -430,15 +430,21 @@ impl Db {
     }
 
     /// При открытии начала ранобэ сохраняет отложенное место в той же главе.
+    ///
+    /// Id перевода сравнивается как число: `json_extract` отдаёт целое из JSON
+    /// целым, и с ним сравнивается `?4`, привязанный как `i64`. Оператор `->`
+    /// отдавал бы текст JSON, и сравнение зависело бы от того, как число записано.
+    /// Id, который в `i64` не помещается, ничего не бережёт.
     pub(crate) fn push_mark_keeping_place(&self, key: &str, mark: &str, keep_item: Option<u64>) -> Result<()> {
+        let keep_item = keep_item.and_then(|id| i64::try_from(id).ok());
         self.with(|c| {
             c.execute(
                 "INSERT INTO outbox (key, mark, created_at) VALUES (?1, ?2, ?3)
                  ON CONFLICT (key) DO UPDATE SET
                     mark = excluded.mark, created_at = excluded.created_at, attempts = 0
                  WHERE CASE WHEN ?4 IS NULL OR NOT json_valid(outbox.mark) THEN 1
-                            ELSE (outbox.mark -> '$.place.item_id') IS NOT ?4 END",
-                params![key, mark, now(), keep_item.map(|id| id.to_string())],
+                            ELSE json_extract(outbox.mark, '$.place.item_id') IS NOT ?4 END",
+                params![key, mark, now(), keep_item],
             )
             .map(|_| ())
         })
@@ -679,6 +685,36 @@ mod tests {
         db.drop_mark("place:a", "new").unwrap();
         db.drop_mark("view:1", "v").unwrap();
         assert!(db.pending_marks(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn kept_place_compares_item_ids_as_numbers() {
+        let db = Db::in_memory().unwrap();
+        let place = |item: &str, progress: &str| {
+            format!(
+                r#"{{"kind":"place","site":"RanobeLib","slug":"b","place":{{"item_id":{item},"progress":{progress}}}}}"#
+            )
+        };
+        let queued = || db.pending_marks(10).unwrap()[0].1.clone();
+        // Id больше 2^53: при сравнении через дробные числа соседние id совпали бы.
+        let big = 9_007_199_254_740_993u64;
+        db.push_mark("place:b", &place(&big.to_string(), "\"7\"")).unwrap();
+        db.push_mark_keeping_place("place:b", &place(&big.to_string(), "null"), Some(big))
+            .unwrap();
+        assert_eq!(queued(), place(&big.to_string(), "\"7\""));
+        db.push_mark_keeping_place("place:b", &place(&(big + 1).to_string(), "null"), Some(big + 1))
+            .unwrap();
+        assert_eq!(queued(), place(&(big + 1).to_string(), "null"));
+        // Тот же id, записанный в JSON с дробной частью или пробелами, остаётся тем же
+        // числом: текстовое сравнение `->` различило бы их.
+        db.push_mark("place:b", &place("101.0", "\"7\"")).unwrap();
+        db.push_mark_keeping_place("place:b", &place("101", "null"), Some(101))
+            .unwrap();
+        assert_eq!(queued(), place("101.0", "\"7\""));
+        // Id вне i64 ничего не бережёт.
+        db.push_mark_keeping_place("place:b", &place("1", "null"), Some(u64::MAX))
+            .unwrap();
+        assert_eq!(queued(), place("1", "null"));
     }
 
     #[test]
