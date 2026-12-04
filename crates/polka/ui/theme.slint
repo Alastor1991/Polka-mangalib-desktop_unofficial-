@@ -95,6 +95,11 @@ export global Theme {
     // Тональная кнопка и подложка второстепенных элементов.
     out property <color> tonal-bg: tone ? paper-light : scheme.surface-container-high;
     out property <color> tonal-fg: tone ? ink : scheme.on-secondary-container;
+    // Счётчик на пункте панели и на фильтре: одинаковый везде. В «Экспрессиве»
+    // основной цвет, в «Скринтоне» красная квадратная плашка.
+    out property <color> badge-bg: tone ? red : scheme.primary;
+    out property <color> badge-fg: tone ? #FFFFFF : scheme.on-primary;
+    out property <length> badge-radius: tone ? 0px : 9px;
     // Метка «новое», значок непрочитанного.
     out property <color> highlight: tone ? red : scheme.tertiary;
     out property <color> on-highlight: tone ? #FFFFFF : scheme.on-tertiary;

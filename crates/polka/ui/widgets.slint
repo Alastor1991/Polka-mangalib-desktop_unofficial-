@@ -81,7 +81,7 @@ export component Chip inherits Rectangle {
     height: Theme.tone ? 32px : 36px;
     min-width: row.preferred-width + 24px;
     horizontal-stretch: 0;
-    border-radius: Theme.radius-tag;
+    border-radius: Theme.pill ? self.height / 2 : 0px;
     background: selected ? (Theme.tone ? Theme.ink : Theme.scheme.secondary-container) : hover ? Theme.surface-2 : transparent;
     border-width: selected ? 0px : 1px;
     border-color: Theme.stroke-color;
@@ -107,13 +107,13 @@ export component Chip inherits Rectangle {
           Rectangle {
             height: 18px;
             width: max(18px, badge-text.preferred-width + 10px);
-            border-radius: 9px;
-            background: Theme.accent;
+            border-radius: Theme.badge-radius;
+            background: Theme.badge-bg;
             badge-text := Text {
                 text: root.badge;
                 font-size: 11px;
                 font-weight: 700;
-                color: Theme.on-accent;
+                color: Theme.badge-fg;
             }
           }
         }
