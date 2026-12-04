@@ -1,0 +1,319 @@
+import { ComboBox, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Btn, BtnKind, Card, Chip, Cover, Dim, Heading, Icon, ListFooter, ListState, RowData, SectionTitle, StatusPane, TabBar, TabItem, TextTab } from "../widgets.slint";
+import { ToggleLine } from "title_extras.slint";
+
+export global NotificationsState {
+    in property <string> badge;
+    in property <string> messages;
+    in property <[string]> tabs;
+    in property <[string]> counts;
+    in property <int> tab;
+    in property <bool> unread-only;
+    in property <bool> marking;
+    in property <bool> has-unread-rows;
+    in property <[RowData]> rows;
+    in property <ListState> state;
+    in property <bool> preferences;
+    in property <bool> desktop;
+    in property <bool> loading-settings;
+    in property <string> settings-error;
+    in property <bool> dirty;
+    in property <bool> saving;
+    in property <[ToggleLine]> options;
+    in property <[string]> ages;
+    in property <int> age;
+    callback choose(int, bool);
+    callback more();
+    callback open(int);
+    callback mark-all();
+    callback preferences-chosen(bool);
+    callback toggle(int, bool);
+    callback select-age(int);
+    callback set-desktop(bool);
+    callback retry-settings();
+    callback save();
+}
+
+component PreferenceCheck inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback change(bool);
+    height: Theme.button-compact-height;
+    accessible-role: checkbox;
+    accessible-label: label;
+    accessible-checked: checked;
+    accessible-action-default => { if root.enabled { root.change(!root.checked); } }
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) { root.change(!root.checked); return accept; }
+            reject
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.gap;
+        Rectangle {
+            width: Theme.font-h2;
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius-small / 2;
+            border-width: Theme.stroke-thin;
+            border-color: focus.has-focus ? Theme.accent : Theme.stroke-color;
+            background: root.checked ? Theme.selected-bg : Theme.surface-2;
+            if root.checked: Icon { source: @image-url("../icons/check.svg"); tint: Theme.selected-fg; }
+        }
+        Text {
+            text: root.label;
+            color: root.enabled ? Theme.text : Theme.text-dim;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled; mouse-cursor: pointer;
+        clicked => { focus.focus(); root.change(!root.checked); }
+    }
+}
+
+component TabChip inherits Chip {
+    in property <int> index;
+    text: index == 0 ? "Все виды" : NotificationsState.tabs[index]; badge: NotificationsState.counts[index];
+    selected: NotificationsState.tab == index;
+    clicked => { NotificationsState.choose(index, NotificationsState.unread-only); }
+}
+
+component NotificationRow inherits Rectangle {
+    in property <RowData> data;
+    callback open();
+    callback reveal();
+    background: touch.has-hover ? Theme.surface-3 : Theme.surface-2;
+    border-radius: Theme.radius-small;
+    border-width: focus.has-focus ? Theme.stroke-thin : 0px;
+    border-color: Theme.accent;
+    accessible-role: button;
+    accessible-label: (data.unread ? "Непрочитано. " : "") + data.title + ". " + data.sub + ". " + data.badge + ". " + data.meta;
+    accessible-action-default => { if !NotificationsState.marking { root.open(); } }
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: !NotificationsState.marking;
+        changed has-focus => { if self.has-focus { root.reveal(); } }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.open(); return accept; }
+            reject
+        }
+    }
+    HorizontalLayout {
+        padding: Theme.gap;
+        spacing: Theme.gap;
+        Rectangle {
+            width: 48px;
+            min-height: root.data.shape == 2 ? 68px : 40px;
+            if root.data.shape == 2: Cover {
+                width: parent.width;
+                height: 68px;
+                border-radius: Theme.radius-small;
+                source: root.data.image;
+                loaded: root.data.has-image;
+                background: Theme.surface-3;
+            }
+            if root.data.shape == 1: Rectangle {
+                width: 40px; height: self.width;
+                border-radius: Theme.radius-small;
+                background: Theme.surface-3;
+                clip: true;
+                if root.data.has-image: Image {
+                    source: root.data.image;
+                    image-fit: cover;
+                    width: parent.width; height: parent.height;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.gap / 4;
+            HorizontalLayout {
+                spacing: Theme.gap / 2;
+                Text {
+                    text: root.data.title;
+                    font-size: Theme.font-body;
+                    font-weight: 700;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                if root.data.unread: Rectangle {
+                    width: Theme.gap / 2; height: self.width;
+                    border-radius: Theme.radius-small;
+                    background: Theme.accent;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.data.sub != "": Text {
+                text: root.data.sub;
+                font-size: Theme.font-body;
+                color: Theme.text-dim;
+                overflow: elide;
+            }
+            Text {
+                text: root.data.badge + (root.data.meta == "" ? "" : " · " + root.data.meta);
+                font-family: Theme.font-mono;
+                font-size: Theme.font-small;
+                color: Theme.text-dim;
+                overflow: elide;
+            }
+        }
+    }
+    touch := TouchArea {
+        enabled: !NotificationsState.marking;
+        mouse-cursor: pointer;
+        clicked => { focus.focus(); root.open(); }
+    }
+}
+
+component NotificationList inherits Flickable {
+    private property <ListState> state: NotificationsState.state;
+    content-width: self.width;
+    content-height: rows.preferred-height;
+    preferred-height: self.content-height;
+    min-height: 0px;
+    changed content-y => {
+        if self.state.has-more && !self.state.loading && self.state.error == ""
+            && -self.content-y + self.height > self.content-height - 200px {
+            NotificationsState.more();
+        }
+    }
+    rows := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        spacing: Theme.gap / 2;
+        for row[i] in NotificationsState.rows: item := NotificationRow {
+            data: row;
+            open => { NotificationsState.open(i); }
+            reveal => {
+                if item.y + root.content-y < 0px { root.content-y = -item.y; }
+                else if item.y + item.height + root.content-y > root.height {
+                    root.content-y = root.height - item.y - item.height;
+                }
+            }
+        }
+        ListFooter {
+            state: root.state;
+            more => { NotificationsState.more(); }
+            retry => { NotificationsState.more(); }
+        }
+    }
+}
+
+export component NotificationsScreen inherits VerticalLayout {
+    property <bool> narrow: self.width < Theme.card-width * 5;
+    alignment: start;
+    padding: Theme.pad;
+    spacing: Theme.gap;
+    HorizontalLayout {
+        spacing: Theme.gap;
+        if !root.narrow: SectionTitle { text: "Уведомления"; }
+        if root.narrow: Heading { text: "Уведомления"; }
+        Rectangle { horizontal-stretch: 1; }
+        TabBar {
+            TabItem {
+                text: "Лента"; selected: !NotificationsState.preferences;
+                clicked => { NotificationsState.preferences-chosen(false); }
+            }
+            TabItem {
+                text: "Настройки"; selected: NotificationsState.preferences;
+                clicked => { NotificationsState.preferences-chosen(true); }
+            }
+        }
+    }
+
+    if !NotificationsState.preferences: Card {
+        background: Theme.surface;
+        max-height: feed.preferred-height;
+        vertical-stretch: 1;
+        feed := VerticalLayout {
+            padding: Theme.pad;
+            spacing: Theme.gap;
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.gap / 2;
+                for i in [0, 1, 2, 3]: TabChip { index: i; }
+                if !root.narrow: TabChip { index: 4; }
+                if !root.narrow: TabChip { index: 5; }
+                if !root.narrow: TabChip { index: 6; }
+            }
+            if root.narrow: HorizontalLayout {
+                spacing: Theme.gap / 2;
+                alignment: start;
+                for i in [4, 5, 6]: TabChip { index: i; }
+            }
+            HorizontalLayout {
+                spacing: Theme.gap;
+                TextTab {
+                    text: "Все"; selected: !NotificationsState.unread-only;
+                    clicked => { NotificationsState.choose(NotificationsState.tab, false); }
+                }
+                TextTab {
+                    text: "Непрочитанные"; selected: NotificationsState.unread-only;
+                    clicked => { NotificationsState.choose(NotificationsState.tab, true); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Btn {
+                    text: "Прочитать все"; compact: true;
+                    enabled: !NotificationsState.marking && (NotificationsState.counts[NotificationsState.tab] != "" || NotificationsState.has-unread-rows);
+                    clicked => { NotificationsState.mark-all(); }
+                }
+            }
+            NotificationList { vertical-stretch: 1; }
+        }
+    }
+    if NotificationsState.preferences: Card {
+        vertical-stretch: 1;
+        ScrollView {
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            VerticalLayout {
+                padding: Theme.pad;
+                spacing: Theme.gap;
+                alignment: start;
+                Heading { text: "На этом устройстве"; }
+                PreferenceCheck {
+                    label: "Показывать на рабочем столе, пока окно свёрнуто";
+                    checked: NotificationsState.desktop;
+                    change(on) => { NotificationsState.set-desktop(on); }
+                }
+                Heading { text: "В аккаунте"; }
+                if NotificationsState.loading-settings || NotificationsState.settings-error != "": StatusPane {
+                    text: NotificationsState.loading-settings ? "Загружаем настройки…" : NotificationsState.settings-error;
+                    loading: NotificationsState.loading-settings;
+                    can-retry: NotificationsState.settings-error != "";
+                    retry => { NotificationsState.retry-settings(); }
+                }
+                for opt[i] in NotificationsState.options: PreferenceCheck {
+                    label: opt.label; checked: opt.on; enabled: !NotificationsState.saving;
+                    change(on) => { NotificationsState.toggle(i, on); }
+                }
+                if NotificationsState.options.length > 0: HorizontalLayout {
+                    alignment: start;
+                    spacing: Theme.gap;
+                    Dim { text: "Скрывать ответы на старые комментарии"; vertical-alignment: center; }
+                    ComboBox {
+                        model: NotificationsState.ages; current-index: NotificationsState.age;
+                        enabled: !NotificationsState.saving;
+                        selected(value) => { NotificationsState.select-age(self.current-index); }
+                    }
+                }
+                if NotificationsState.options.length > 0: HorizontalLayout {
+                    alignment: start;
+                    Btn {
+                        text: NotificationsState.saving ? "Сохраняем…" : "Сохранить";
+                        kind: BtnKind.primary;
+                        enabled: NotificationsState.dirty && !NotificationsState.saving;
+                        clicked => { NotificationsState.save(); }
+                    }
+                }
+            }
+        }
+    }
+}

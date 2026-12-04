@@ -20,6 +20,7 @@ use super::{App, AppWindow, ItemRow, TitleState, app_do, human_error, spawn_bloc
 pub struct TitleView {
     pub site: Site,
     pub slug: String,
+    pub(super) linked_chapter: Option<super::links::ChapterLink>,
     pub page: Option<TitlePage>,
     error: Option<String>,
     busy: Option<String>,
@@ -171,6 +172,7 @@ pub fn open(app: &mut App, site: Site, slug: String) {
         page: None,
         error: None,
         busy: None,
+        linked_chapter: None,
         cover_key: None,
         extras: None,
     });
@@ -237,7 +239,27 @@ fn loaded(app: &mut App, site: Site, slug: String, result: Result<TitleData, Str
         }
     }
     push(app);
-    if let Some(n) = app.take_dev_read() {
+    if let Some(view) = &mut app.title
+        && let Some(chapter) = view.linked_chapter.take()
+        && let Some(page) = &mut view.page
+    {
+        if let Some(branch) = chapter.branch {
+            page.branch = Some(branch);
+        }
+        let index = page.chapters().iter().position(|c| {
+            c.volume == chapter.volume
+                && c.number == chapter.number
+                && chapter
+                    .branch
+                    .is_none_or(|id| c.branches.iter().any(|b| b.branch_id == Some(id)))
+        });
+        push(app);
+        if let Some(index) = index {
+            read(app, index);
+        } else {
+            app.toast("В этой ветке больше нет указанной главы");
+        }
+    } else if let Some(n) = app.take_dev_read() {
         read(app, n);
     }
 }

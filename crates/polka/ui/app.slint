@@ -27,6 +27,9 @@ import { CommentsPanel, CommentsState, CommentRow } from "comments.slint";
 
 export { Nav, Screen, HomeState, HomeTab, HomeBlock, Theme, Look, Scheme, RowData, DocState, CatalogState, TitleState, ExtrasState, StatLine, ToggleLine, PeopleGroup, VoteInfo, ReviewRow, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock, CommentsState, CommentRow }
 
+import { NotificationsScreen, NotificationsState } from "screens/notifications.slint";
+export { NotificationsState }
+
 export { SearchState, SearchTab, EntityState }
 
 component NavItem inherits Rectangle {
@@ -167,6 +170,19 @@ export component AppWindow inherits Window {
                         selected: Nav.section == Screen.downloads;
                         clicked => { Nav.go(Screen.downloads); }
                     }
+                    if SettingsState.logged-in: NavItem {
+                        icon: @image-url("icons/bell.svg");
+                        label: "Уведомления";
+                        badge: NotificationsState.badge;
+                        selected: Nav.section == Screen.notifications;
+                        clicked => { Nav.go(Screen.notifications); }
+                    }
+                    if SettingsState.logged-in: NavItem {
+                        icon: @image-url("icons/chat.svg");
+                        label: "Сообщения";
+                        badge: NotificationsState.messages;
+                        clicked => { Nav.go(Screen.messages); }
+                    }
                     Rectangle { vertical-stretch: 1; }
                     NavItem {
                         icon: @image-url("icons/settings.svg");
@@ -205,6 +221,7 @@ export component AppWindow inherits Window {
             if Nav.screen == Screen.title: TitleScreen {}
             if Nav.screen == Screen.reader: ReaderScreen {}
             if Nav.screen == Screen.ranobe: RanobeScreen {}
+            if Nav.screen == Screen.notifications: NotificationsScreen {}
             if DocState.open: DocPanel {}
             if CommentsState.open: Rectangle {
                 background: Theme.overlay;

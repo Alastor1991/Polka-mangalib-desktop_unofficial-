@@ -22,6 +22,7 @@ mod images;
 mod library;
 mod links;
 mod models;
+mod notifications;
 mod ranobe;
 mod reader;
 mod rich;
@@ -116,6 +117,7 @@ pub struct App {
     pub section: Screen,
     home: home::HomeView,
     search: search::SearchView,
+    notifications: notifications::View,
     entity: Option<entity::EntityView>,
     pub catalog: catalog::Catalog,
     pub library: library::Library,
@@ -130,6 +132,7 @@ pub struct App {
     toast_id: u64,
     /// Отладка: открыть главу с этим номером в списке, как только тайтл загрузится.
     dev_read: Option<usize>,
+    dev_notifications: bool,
 }
 
 thread_local! {
@@ -197,6 +200,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
         settings: settings::Settings::new(&core),
         home: home::HomeView::new(core.config.home_site, false),
         search: search::SearchView::default(),
+        notifications: notifications::View::default(),
         entity: None,
         catalog: catalog::Catalog::new(),
         library: library::Library::default(),
@@ -212,6 +216,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
         navigation: Navigation::default(),
         toast_id: 0,
         dev_read: None,
+        dev_notifications: false,
         core,
         ui: ui.clone_strong(),
     };
@@ -220,6 +225,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
 
     wire_nav(&ui);
     home::wire(&ui);
+    notifications::wire(&ui);
     catalog::wire(&ui);
     search::wire(&ui);
     entity::wire(&ui);
@@ -254,7 +260,14 @@ fn wire_nav(ui: &AppWindow) {
     nav.on_back(|| app_do(App::back));
     let weak = ui.as_weak();
     let mut modifiers = ModifiersState::empty();
-    ui.window().on_winit_window_event(move |_, event| {
+    ui.window().on_winit_window_event(move |window, event| {
+        if matches!(
+            event,
+            WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Occluded(_)
+        ) {
+            let minimized = notifications::minimized(window);
+            app_do(move |app| app.core.inbox.set_background(minimized));
+        }
         let state = match event {
             WindowEvent::MouseInput {
                 state,
@@ -294,6 +307,7 @@ fn wire_nav(ui: &AppWindow) {
 
 impl App {
     fn start(&mut self) {
+        notifications::listen(self);
         self.listen_downloads();
         self.refresh_account();
         home::show(self);
@@ -304,6 +318,11 @@ impl App {
     /// Переход в раздел боковой панели. Тайтл и читалка закрываются.
     pub fn go(&mut self, screen: Screen) {
         let show: fn(&mut App) = match screen {
+            Screen::Notifications if self.me.is_some() => notifications::show,
+            Screen::Messages if self.me.is_some() => {
+                self.open_link("/ru/messages");
+                return;
+            }
             Screen::Library => library::reload,
             Screen::Downloads => downloads::reload,
             Screen::Settings => settings::show,
@@ -312,6 +331,7 @@ impl App {
             Screen::Search => search::show,
             _ => return,
         };
+        notifications::leave(self);
         search::leave(self);
         self.navigation.clear();
         self.close_page();
@@ -393,6 +413,12 @@ impl App {
         let site = self.doc_site();
         match links::parse(url, site) {
             links::Link::Page(route) => self.open_route(route),
+            links::Link::Chapter(site, slug, chapter) => {
+                self.open_title(site, slug);
+                if let Some(view) = &mut self.title {
+                    view.linked_chapter = Some(chapter);
+                }
+            }
             links::Link::Web(url) => {
                 if let Err(e) = open::that_detached(&url) {
                     self.toast(format!("Не открылась ссылка: {e}"));
@@ -487,6 +513,7 @@ impl App {
         let changed = self.me.as_ref().map(|m| m.id) != self.core.user_id;
         self.me = me;
         if changed {
+            notifications::account_changed(self);
             home::account_changed(self);
             search::account_changed(self);
             if self.entity.is_some() {
@@ -562,6 +589,7 @@ impl App {
         let Some(image) = self.images.get(key).map(|p| p.image()) else {
             return;
         };
+        notifications::image_ready(self, key, &image);
         home::image_ready(self, key, &image);
         catalog::image_ready(self, key, &image);
         search::image_ready(self, key, &image);
@@ -587,6 +615,11 @@ impl App {
         if let Ok(tab) = std::env::var("POLKA_DEV_TAB") {
             let screen = match tab.as_str() {
                 "home" => Screen::Home,
+                // Раздел аккаунта откроем после ответа на запрос о входе.
+                "notifications" => {
+                    self.dev_notifications = true;
+                    return;
+                }
                 "search" => Screen::Search,
                 "library" => Screen::Library,
                 "downloads" => Screen::Downloads,

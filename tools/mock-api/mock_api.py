@@ -59,6 +59,65 @@ def relations():
             {"order": 3, "related_type": {"id": "spin_off", "label": "Спин-офф"}, "media": media(3, "Будни второстепенного героя")}]
 
 
+def notification_data():
+    rows = [n for n in json.loads(load("account_notifications.json"))["data"] if "id" in n]
+    counts = json.loads(load("account_notification_count.json"))["data"]["unread"].copy()
+    for row in rows:
+        tab = row["category"]
+        row["is_read"] = counts[tab] == 0
+        if not row["is_read"]:
+            counts[tab] -= 1
+    return rows
+
+
+def inbox_request(method, url, body, logged_in):
+    parts = urlsplit(url)
+    path = parts.path.rstrip("/")
+    prefs = "/api/user/settings/notifications"
+    if not (path == "/api/notifications" or path.startswith("/api/notifications/")
+            or path in (prefs, "/api/messenger/threads")):
+        return None
+    if not logged_in:
+        return 401, {}
+    if method == "GET":
+        if path == prefs:
+            return 200, {"data": NOTIFICATION_SETTINGS.copy()}
+        if path == "/api/messenger/threads":
+            return 200, json.loads(load("account_threads.json"))
+        if path == "/api/notifications/count":
+            tabs = json.loads(load("account_notification_count.json"))["data"]["unread"]
+            counts = {key: dict.fromkeys(tabs, 0) for key in ("unread", "read", "all")}
+            for row in NOTIFICATIONS:
+                for key in ("all", "read" if row["is_read"] else "unread"):
+                    counts[key]["all"] += 1
+                    counts[key][row["category"]] += 1
+            return 200, {"data": counts}
+        if path == "/api/notifications":
+            query = dict(parse_qsl(parts.query))
+            if not all(key in query for key in ("notification_type", "read_type", "sort_type")):
+                return 422, {}
+            rows = [dict(n) for n in NOTIFICATIONS
+                    if query["notification_type"] in ("all", n["category"])
+                    and query["read_type"] in ("all", "read" if n["is_read"] else "unread")]
+            page = max(1, int(query.get("page", 1)))
+            return 200, {"data": rows[(page - 1) * 2:page * 2],
+                         "meta": {"current_page": page, "last_page": max(1, (len(rows) + 1) // 2)}}
+    if method in ("PUT", "POST"):
+        if path == prefs:
+            NOTIFICATION_SETTINGS.update(body)
+            return 200, {"data": None}
+        if path == "/api/notifications/bulk":
+            for n in NOTIFICATIONS:
+                if body.get("notification_type") in ("all", n["category"]):
+                    n["is_read"] = True
+            return 200, {"data": None}
+        for n in NOTIFICATIONS:
+            if path == f"/api/notifications/{n['id']}":
+                n["is_read"] = True
+                return 200, {"data": None}
+    return 404, {}
+
+
 def news_items():
     return json.loads(load("feeds_news_list.json"))["data"]
 
@@ -273,6 +332,11 @@ class H(http.server.BaseHTTPRequestHandler):
             tall = "page" in self.path or re.search(r"/\d+\.(jpg|png|webp)", self.path)
             self.send(200, png(240, 340 if not tall else 600, seed), "image/png")
             return
+        inbox = inbox_request("GET", self.path, {}, bool(self.headers.get("Authorization")))
+        if inbox is not None:
+            code, response = inbox
+            self.send(code, json.dumps(response).encode(), "application/json")
+            return
         if self.path.startswith("/api/auth/me"):
             self.send(200, json.dumps({"data": {"id": 101, "username": "tester", "avatar": None}}).encode(), "application/json")
             return
@@ -284,6 +348,11 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/comments/sticky"):
             self.send(200, json.dumps({"data": []}).encode(), "application/json")
+            return
+        if urlsplit(self.path).path == "/api/comments/300000001":
+            row = {"id": 300000001, "relation_type": "chapter", "relation_id": 4014248,
+                   "comment": "<p>Спасибо за новую главу!</p>"}
+            self.send(200, json.dumps({"data": {"root": [row], "replies": []}}).encode(), "application/json")
             return
         if self.path.startswith("/api/comments?") or self.path.startswith("/api/comments/?"):
             def c(i, parent=None, root=None, level=0, text="", up=3, down=0, user="reader"):
@@ -385,6 +454,11 @@ def _write(self):
         body = json.loads(raw or b"{}")
     except Exception:
         body = {}
+    inbox = inbox_request(self.command, self.path, body, bool(self.headers.get("Authorization")))
+    if inbox is not None:
+        code, response = inbox
+        self.send(code, json.dumps(response).encode(), "application/json")
+        return
     ignore = re.fullmatch(r"/api/teams/(\d+)/ignore", self.path)
     if self.path == "/api/favorites" or ignore:
         if not self.headers.get("Authorization"):
@@ -452,6 +526,8 @@ def _write(self):
         return
     self.send(200, json.dumps({"data": None}).encode(), "application/json")
 
+NOTIFICATIONS = notification_data()
+NOTIFICATION_SETTINGS = json.loads(load("account_notify_settings.json"))["data"]
 STARS = set()
 HIDDEN_TEAMS = set()
 NOTIFY = {}
@@ -461,4 +537,5 @@ H.do_POST = _write
 H.do_PUT = _write
 H.do_DELETE = _write
 
-http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+if __name__ == "__main__":
+    http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

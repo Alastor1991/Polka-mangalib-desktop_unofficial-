@@ -4799,6 +4799,7 @@ dependencies = [
  "tao",
  "tokio",
  "wry",
+ "zbus",
 ]
 
 [[package]]

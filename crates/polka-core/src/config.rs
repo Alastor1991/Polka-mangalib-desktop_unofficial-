@@ -70,6 +70,8 @@ pub struct Config {
     /// Что mpv пропускает сам по разметке команды: `opening`, `ending`, `ost`,
     /// `compilation`, `splashScreen`. По умолчанию ничего, как на сайте.
     pub auto_skip: Vec<String>,
+    /// Показывать новые уведомления на рабочем столе, пока окно свёрнуто.
+    pub desktop_notifications: bool,
     /// Сайт, выбранный на главной.
     pub home_site: libsocial::Site,
     pub look: Look,
@@ -94,6 +96,7 @@ impl Default for Config {
             oauth_client_id: None,
             oauth_redirect_uri: None,
             auto_skip: Vec::new(),
+            desktop_notifications: false,
             home_site: libsocial::Site::MangaLib,
             look: Look::default(),
             dark_theme: true,
@@ -186,6 +189,15 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
     use libsocial::Site;
+
+    #[test]
+    fn desktop_notifications_are_opt_in_and_persist() {
+        let mut config: Config = toml::from_str("dark_theme = false").unwrap();
+        assert!(!config.desktop_notifications);
+        config.desktop_notifications = true;
+        let saved: Config = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        assert!(saved.desktop_notifications);
+    }
 
     #[test]
     fn look_in_old_and_saved_settings() {

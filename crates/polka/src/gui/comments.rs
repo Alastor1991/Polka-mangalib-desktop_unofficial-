@@ -32,6 +32,7 @@ pub struct CommentsView {
     serial: u64,
     pub(super) site: Site,
     section: CommentSection,
+    focused_comment: Option<u64>,
     /// Id комментария у каждой строки разметки.
     ids: Vec<u64>,
     texts: Vec<RichDoc>,
@@ -160,6 +161,21 @@ pub fn wire(ui: &AppWindow) {
 
 /// Открывает панель комментариев к объекту. `title_id` нужен подписке на главу и серию.
 pub fn open(app: &mut App, site: Site, target: Target, title_id: Option<u64>, heading: impl Into<String>) {
+    open_panel(app, site, target, title_id, heading.into(), None);
+}
+
+pub fn open_thread(app: &mut App, site: Site, target: Target, comment: u64) {
+    open_panel(app, site, target, None, "Ветка комментария".into(), Some(comment));
+}
+
+fn open_panel(
+    app: &mut App,
+    site: Site,
+    target: Target,
+    title_id: Option<u64>,
+    heading: String,
+    focused_comment: Option<u64>,
+) {
     let serial = SERIAL.with(|s| {
         s.set(s.get() + 1);
         s.get()
@@ -168,6 +184,7 @@ pub fn open(app: &mut App, site: Site, target: Target, title_id: Option<u64>, he
         serial,
         site,
         section: CommentSection::new(target, title_id),
+        focused_comment,
         ids: Vec::new(),
         texts: Vec::new(),
         avatars: Vec::new(),
@@ -177,7 +194,7 @@ pub fn open(app: &mut App, site: Site, target: Target, title_id: Option<u64>, he
         report_for: None,
     });
     let s = app.ui.global::<CommentsState>();
-    s.set_heading(heading.into().into());
+    s.set_heading(heading.into());
     s.set_sort(0);
     s.set_draft("".into());
     s.set_open(true);
@@ -215,24 +232,38 @@ fn now_secs() -> u64 {
 /// Следующая страница дерева или первая после записи.
 fn load(app: &mut App) {
     let Some(v) = &mut app.comments else { return };
+    let focus = v
+        .focused_comment
+        .map(|id| (id, v.section.thread().target, v.section.thread().sort));
     let Some((ticket, req)) = v.section.next_comments_request() else {
         push(app);
         return;
     };
     let serial = v.serial;
     let client = app.core.client.clone();
-    spawn(async move { req.run(&client).await }, move |app, result| {
-        let Some(v) = view(app, serial) else { return };
-        if let Err(e) = v.section.apply_comments(ticket, result) {
-            v.error = Some(format!("Комментарии не загрузились: {}", human_error(&e)));
-        }
-        push(app);
-    });
+    spawn(
+        async move {
+            match focus {
+                Some((id, target, sort)) => client.comment_thread(target, id, sort).await,
+                None => req.run(&client).await,
+            }
+        },
+        move |app, result| {
+            let Some(v) = view(app, serial) else { return };
+            if let Err(e) = v.section.apply_comments(ticket, result) {
+                v.error = Some(format!("Комментарии не загрузились: {}", human_error(&e)));
+            }
+            push(app);
+        },
+    );
     push(app);
 }
 
 fn load_sticky(app: &mut App) {
     let Some(v) = &mut app.comments else { return };
+    if v.focused_comment.is_some() {
+        return;
+    }
     let Some((ticket, req)) = v.section.start_sticky() else {
         return;
     };
