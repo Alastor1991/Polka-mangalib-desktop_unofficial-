@@ -1,0 +1,118 @@
+// Текст во весь экран поверх раздела: новость, статья справки, правила.
+import { Spinner } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Btn, BtnKind, Dim } from "widgets.slint";
+import { RichBlock, RichView } from "rich.slint";
+
+export global DocState {
+    in property <bool> open;
+    in property <string> heading;
+    // Автор, дата, раздел.
+    in property <string> sub;
+    in property <[RichBlock]> blocks;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> comments-label;
+    in property <bool> has-web;
+    callback close();
+    callback retry();
+    callback link(string);
+    callback image-clicked(int);
+    callback comments();
+    callback web();
+}
+
+export component DocPanel inherits Rectangle {
+    background: Theme.overlay;
+    TouchArea { clicked => { DocState.close(); } }
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                DocState.close();
+                return accept;
+            }
+            reject
+        }
+    }
+    Rectangle {
+        width: min(860px, root.width - 48px);
+        height: root.height - 48px;
+        border-radius: Theme.radius;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+        TouchArea {}
+        VerticalLayout {
+            HorizontalLayout {
+                padding: 16px;
+                padding-bottom: 10px;
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text {
+                        text: DocState.heading;
+                        font-size: Theme.font-h2;
+                        font-weight: 600;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    if DocState.sub != "": Dim { text: DocState.sub; }
+                }
+                if DocState.comments-label != "": VerticalLayout {
+                    alignment: start;
+                    Btn { text: DocState.comments-label; compact: true; clicked => { DocState.comments(); } }
+                }
+                if DocState.has-web: VerticalLayout {
+                    alignment: start;
+                    Btn { text: "На сайте"; compact: true; clicked => { DocState.web(); } }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    Btn { text: "✕"; kind: BtnKind.ghost; compact: true; clicked => { DocState.close(); } }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            if DocState.loading: VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    Spinner { indeterminate: true; width: 28px; height: 28px; }
+                }
+            }
+            if !DocState.loading && DocState.error != "": VerticalLayout {
+                alignment: center;
+                spacing: 12px;
+                padding: 24px;
+                Text {
+                    text: "Не загрузилось: " + DocState.error;
+                    color: Theme.danger;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Btn { text: "Ещё раз"; clicked => { DocState.retry(); } }
+                }
+            }
+            if !DocState.loading && DocState.error == "": Flickable {
+                vertical-stretch: 1;
+                content-height: body.preferred-height;
+                content-width: self.width;
+                body := VerticalLayout {
+                    width: parent.width;
+                    padding: 20px;
+                    alignment: start;
+                    RichView {
+                        blocks: DocState.blocks;
+                        font-size: Theme.font-large;
+                        link(url) => { DocState.link(url); }
+                        image-clicked(i) => { DocState.image-clicked(i); }
+                    }
+                }
+            }
+        }
+    }
+}

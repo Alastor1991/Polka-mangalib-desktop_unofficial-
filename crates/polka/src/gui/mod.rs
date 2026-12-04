@@ -13,10 +13,12 @@
 
 mod catalog;
 mod comments;
+mod docview;
 mod downloads;
 mod extras;
 mod images;
 mod library;
+mod links;
 mod models;
 mod ranobe;
 mod reader;
@@ -54,6 +56,8 @@ pub struct App {
     pub reader: Option<reader::Reader>,
     pub ranobe: Option<ranobe::Ranobe>,
     pub comments: Option<comments::CommentsView>,
+    /// Текст во весь экран поверх раздела.
+    pub doc: Option<docview::DocView>,
     toast_id: u64,
     /// Отладка: открыть главу с этим номером в списке, как только тайтл загрузится.
     dev_read: Option<usize>,
@@ -128,6 +132,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
         reader: None,
         ranobe: None,
         comments: None,
+        doc: None,
         images,
         me: None,
         section: Screen::Catalog,
@@ -145,6 +150,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
     reader::wire(&ui);
     ranobe::wire(&ui);
     comments::wire(&ui);
+    docview::wire(&ui);
     library::wire(&ui);
     downloads::wire(&ui);
     settings::wire(&ui);
@@ -184,6 +190,7 @@ impl App {
 
     /// Переход в раздел боковой панели. Тайтл и читалка закрываются.
     pub fn go(&mut self, screen: Screen) {
+        docview::close(self);
         comments::close(self);
         self.close_reader();
         self.title = None;
@@ -223,6 +230,31 @@ impl App {
         if let Err(e) = open::that_detached(&url) {
             self.toast(format!("Не открылась страница: {e}"));
         }
+    }
+
+    /// Ссылка из текста: тайтл и страницы сайта открываются в окне, остальное в
+    /// браузере.
+    pub fn open_link(&mut self, url: &str) {
+        let site = self.doc_site();
+        match links::parse(url, site) {
+            links::Link::Title(site, slug) => {
+                docview::close(self);
+                comments::close(self);
+                self.open_title(site, slug);
+            }
+            links::Link::Entity(site, kind, slug) => self.open_entity(site, kind, slug),
+            links::Link::Web(url) => {
+                if let Err(e) = open::that_detached(&url) {
+                    self.toast(format!("Не открылась ссылка: {e}"));
+                }
+            }
+            links::Link::Ignore => {}
+        }
+    }
+
+    /// Сайт, к которому относятся относительные ссылки открытого текста.
+    fn doc_site(&self) -> Site {
+        self.title.as_ref().map(|t| t.site).unwrap_or(Site::MangaLib)
     }
 
     /// Возврат со страницы тайтла в раздел, из которого её открыли.
@@ -363,6 +395,7 @@ impl App {
         reader::image_ready(self, key);
         ranobe::image_ready(self, key, &image);
         comments::image_ready(self, key, &image);
+        docview::image_ready(self, key, &image);
     }
 
     pub fn image_failed(&mut self, key: &str) {

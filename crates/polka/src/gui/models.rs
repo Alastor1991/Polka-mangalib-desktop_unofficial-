@@ -7,7 +7,7 @@ use libsocial::models::TitleShort;
 use slint::{Image, Model, ModelRc, SharedString, VecModel};
 
 use super::images::{ImageReq, Images};
-use super::{ListState, TitleCardData};
+use super::{ListState, RowData, TitleCardData};
 
 /// Модель из строк.
 pub fn strings<I, S>(items: I) -> ModelRc<SharedString>
@@ -18,28 +18,53 @@ where
     ModelRc::new(VecModel::from(items.into_iter().map(Into::into).collect::<Vec<_>>()))
 }
 
-/// Сетка карточек, которая знает, какая обложка у какой строки: когда обложка
+/// Строка модели с одной картинкой: обложкой, аватаром, превью.
+pub trait WithImage: Clone + 'static {
+    fn set_image(&mut self, image: Image);
+}
+
+impl WithImage for TitleCardData {
+    fn set_image(&mut self, image: Image) {
+        self.cover = image;
+        self.has_cover = true;
+    }
+}
+
+impl WithImage for RowData {
+    fn set_image(&mut self, image: Image) {
+        self.image = image;
+        self.has_image = true;
+    }
+}
+
+/// Список, который знает, какая картинка у какой строки: когда картинка
 /// загрузится, её надо поставить в нужные строки.
-pub struct CardList {
-    pub model: Rc<VecModel<TitleCardData>>,
+pub struct ImageList<T: WithImage> {
+    pub model: Rc<VecModel<T>>,
     keys: Vec<Option<String>>,
 }
 
-impl Default for CardList {
+/// Сетка карточек тайтлов.
+pub type CardList = ImageList<TitleCardData>;
+/// Строки со значком: новости, люди, темы форума.
+#[allow(dead_code)] // Первыми её возьмут главная и уведомления.
+pub type RowList = ImageList<RowData>;
+
+impl<T: WithImage> Default for ImageList<T> {
     fn default() -> Self {
-        CardList {
+        ImageList {
             model: Rc::new(VecModel::default()),
             keys: Vec::new(),
         }
     }
 }
 
-impl CardList {
-    pub fn rc(&self) -> ModelRc<TitleCardData> {
+impl<T: WithImage> ImageList<T> {
+    pub fn rc(&self) -> ModelRc<T> {
         ModelRc::from(self.model.clone())
     }
 
-    /// Сколько карточек в сетке.
+    /// Сколько строк в списке.
     pub fn count(&self) -> usize {
         self.keys.len()
     }
@@ -49,27 +74,34 @@ impl CardList {
         self.keys.clear();
     }
 
-    /// Добавляет карточку. Обложку берёт из памяти или ставит в загрузку.
-    pub fn push(&mut self, images: &mut Images, mut card: TitleCardData, cover: Option<ImageReq>) {
-        if let Some(req) = &cover
+    /// Добавляет строку. Картинку берёт из памяти или ставит в загрузку.
+    pub fn push(&mut self, images: &mut Images, mut row: T, image: Option<ImageReq>) {
+        if let Some(req) = &image
             && let Some(picture) = images.request(req)
         {
-            card.cover = picture.image();
-            card.has_cover = true;
+            row.set_image(picture.image());
         }
-        self.keys.push(cover.map(|r| r.key()));
-        self.model.push(card);
+        self.keys.push(image.map(|r| r.key()));
+        self.model.push(row);
     }
 
-    /// Обложка загрузилась: ставим её во все строки с этим ключом.
+    /// Меняет строку, не трогая её картинку.
+    #[allow(dead_code)] // Для отметок «прочитано» в уведомлениях и новостях.
+    pub fn update(&self, index: usize, f: impl FnOnce(&mut T)) {
+        if let Some(mut row) = self.model.row_data(index) {
+            f(&mut row);
+            self.model.set_row_data(index, row);
+        }
+    }
+
+    /// Картинка загрузилась: ставим её во все строки с этим ключом.
     pub fn image_ready(&self, key: &str, image: &Image) {
         for (row, k) in self.keys.iter().enumerate() {
             if k.as_deref() == Some(key)
-                && let Some(mut card) = self.model.row_data(row)
+                && let Some(mut data) = self.model.row_data(row)
             {
-                card.cover = image.clone();
-                card.has_cover = true;
-                self.model.set_row_data(row, card);
+                data.set_image(image.clone());
+                self.model.set_row_data(row, data);
             }
         }
     }
