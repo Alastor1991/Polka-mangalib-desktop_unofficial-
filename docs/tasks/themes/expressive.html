@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Экспрессив</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,300..1000&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#FFB4A6}a:hover{color:#FFDAD3}
+button{font-family:inherit;border:0;cursor:pointer}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;display:flex;background:#1B1110;color:#F5DEDA;font-family:'Roboto Flex',sans-serif;overflow:hidden">
+
+  <nav aria-label="Разделы" style="width:96px;display:flex;flex-direction:column;align-items:center;padding:20px 0;gap:14px;background:#1B1110">
+    <button aria-label="Меню" style="width:56px;height:56px;border-radius:16px;background:#3D2420;color:#FFDAD3;display:flex;align-items:center;justify-content:center">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+    </button>
+    <div style="height:18px"></div>
+    <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
+      <a href="#" style="display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;color:#F5DEDA;font-size:12px;font-weight:600">
+        <span style="width:56px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:{{n.bg}};color:{{n.fg}}">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="{{n.icon}}"/></svg>
+        </span>
+        {{n.label}}
+      </a>
+    </sc-for>
+  </nav>
+
+  <section style="width:380px;padding:20px 24px 20px 8px;display:flex;flex-direction:column;gap:18px">
+    <div style="position:relative;height:420px;border-radius:40px 40px 40px 120px;overflow:hidden;background:#6E1A12">
+      <div style="position:absolute;width:300px;height:300px;border-radius:50%;background:#F29A2E;left:120px;top:-60px"></div>
+      <div style="position:absolute;width:520px;height:110px;background:#140A09;left:-80px;top:220px;transform:rotate(-24deg)"></div>
+      <div style="position:absolute;left:28px;bottom:26px;font-size:76px;line-height:0.85;font-weight:1000;font-stretch:151%;color:#FFE9D6;letter-spacing:-2px">CHAIN<br>SAW<br>MAN</div>
+      <div style="position:absolute;right:20px;bottom:24px;width:84px;height:84px">
+        <div style="position:absolute;inset:6px;border-radius:26px;background:#FFDAD3"></div>
+        <div style="position:absolute;inset:6px;border-radius:26px;background:#FFDAD3;transform:rotate(45deg)"></div>
+        <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#5C1A10">
+          <b style="font-size:26px;font-weight:900;line-height:1">9.4</b><span style="font-size:10px;font-weight:700">93.8K</span>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button style="flex:1;height:64px;border-radius:20px;background:#FFB4A6;color:#561E14;font-size:17px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:10px">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Продолжить · гл. 97
+      </button>
+      <button aria-label="В закладках: читаю" style="width:64px;height:64px;border-radius:32px;background:#5C3A33;color:#FFDAD3;display:flex;align-items:center;justify-content:center">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
+      </button>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button style="flex:1;height:48px;border-radius:24px;background:#3D2420;color:#FFDAD3;font-size:14px;font-weight:600">Скачать всё</button>
+      <button style="flex:1;height:48px;border-radius:24px;background:#3D2420;color:#FFDAD3;font-size:14px;font-weight:600">Комментарии</button>
+      <button aria-label="Открыть на сайте" style="width:48px;height:48px;border-radius:14px;background:#3D2420;color:#FFDAD3;display:flex;align-items:center;justify-content:center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <main style="flex:1;min-width:0;padding:20px 28px 0 8px;display:flex;flex-direction:column;gap:14px">
+    <div>
+      <div style="font-size:13px;font-weight:700;letter-spacing:1px;color:#E7BDB4">МАНГА · 2018 · ЗАВЕРШЁН · 18+</div>
+      <h1 style="margin:2px 0 0;font-size:54px;line-height:1;font-weight:900;font-stretch:120%;letter-spacing:-1px;color:#FFDAD3">Человек-бензопила</h1>
+      <div style="font-size:16px;color:#C9A59D;margin-top:6px">Chainsaw Man · Тацуки Фудзимото</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <sc-for list="{{genres}}" as="g" hint-placeholder-count="5">
+        <span style="padding:6px 14px;border-radius:10px;background:#2E1C19;border:1px solid #5C3A33;font-size:13px;font-weight:600;color:#F0CFC8">{{g}}</span>
+      </sc-for>
+    </div>
+    <div role="tablist" style="display:flex;gap:4px;background:#2A1A17;border-radius:28px;padding:4px;align-self:flex-start">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="7">
+        <button role="tab" style="height:40px;padding:0 16px;border-radius:20px;background:{{t.bg}};color:{{t.fg}};font-size:14px;font-weight:700">{{t.label}}</button>
+      </sc-for>
+    </div>
+    <div style="flex:1;min-height:0;background:#2A1A17;border-radius:32px 32px 0 0;padding:16px 16px 0;display:flex;flex-direction:column;gap:6px;overflow:hidden">
+      <div style="display:flex;align-items:center;gap:12px;padding:0 8px 8px">
+        <b style="font-size:20px;font-weight:800">97 глав</b>
+        <div style="flex:1;height:8px;border-radius:4px;background:#4A302B;overflow:hidden"><div style="width:62%;height:100%;border-radius:4px;background:#FFB4A6"></div></div>
+        <span style="font-size:13px;color:#C9A59D">прочитано 60</span>
+      </div>
+      <sc-for list="{{chapters}}" as="c" hint-placeholder-count="7">
+        <div style="display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:20px;background:{{c.bg}}">
+          <span style="width:44px;height:44px;border-radius:14px;background:{{c.badge}};color:{{c.badgeFg}};display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px">{{c.n}}</span>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:15px;font-weight:700;color:{{c.fg}}">{{c.title}}</div>
+            <div style="font-size:12px;color:#B8948C">{{c.meta}}</div>
+          </div>
+          <button aria-label="Скачать главу" style="width:40px;height:40px;border-radius:20px;background:transparent;color:#E7BDB4;display:flex;align-items:center;justify-content:center">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          </button>
+        </div>
+      </sc-for>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const navs = [
+      ['Главная', 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'],
+      ['Каталог', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'],
+      ['Полка', 'M5 4v16M10 4v16M15 5l4 15'],
+      ['Загрузки', 'M12 4v11M7 10l5 5 5-5M5 20h14']
+    ];
+    const nav = navs.map(([label, icon], i) => ({ label, icon, bg: i === 1 ? '#FFB4A6' : 'transparent', fg: i === 1 ? '#561E14' : '#E7BDB4' }));
+    const tabs = ['Главы', 'О тайтле', 'Связанное', 'Похожее', 'Персонажи', 'Отзывы', 'Обложки']
+      .map((label, i) => ({ label, bg: i === 0 ? '#FFB4A6' : 'transparent', fg: i === 0 ? '#561E14' : '#F0CFC8' }));
+    const chapters = [97, 96, 95, 94, 93, 92, 91].map((n, i) => {
+      const read = i > 0;
+      const current = i === 1;
+      return {
+        n, title: 'Том 11 · Глава ' + n, meta: (14 - i) + '.12.2020 · ♥ ' + (2400 - i * 90),
+        bg: current ? '#4A2C27' : 'transparent',
+        badge: read ? '#3D2420' : '#E7C26C', badgeFg: read ? '#B8948C' : '#3E2E00',
+        fg: read && !current ? '#B8948C' : '#FFE9E4'
+      };
+    });
+    return { nav, tabs, chapters, genres: ['Боевик', 'Комедия', 'Сверхъестественное', 'Сёнэн', 'Ужасы', 'Тёмное фэнтези'] };
+  }
+}
+</script>
+</body>
+</html>

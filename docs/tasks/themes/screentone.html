@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Скринтон</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;800;900&amp;family=PT+Serif:wght@400;700&amp;family=PT+Mono&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#E0261B}a:hover{color:#111}
+button{font-family:inherit;cursor:pointer}
+.ht{background-image:radial-gradient(#111 32%,transparent 36%);background-size:8px 8px}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;display:flex;overflow:hidden;background:#F1ECE1;color:#111;font-family:'PT Serif',serif">
+
+  <nav aria-label="Разделы" style="width:84px;background:#111;color:#F1ECE1;display:flex;flex-direction:column;align-items:center;padding:22px 0;gap:10px">
+    <div style="writing-mode:vertical-rl;transform:rotate(180deg);font-family:Unbounded,sans-serif;font-weight:900;font-size:30px;letter-spacing:2px;margin-bottom:18px">ПОЛКА</div>
+    <sc-for list="{{nav}}" as="n" hint-placeholder-count="5">
+      <a href="#" aria-label="{{n.label}}" style="width:52px;height:52px;display:flex;align-items:center;justify-content:center;background:{{n.bg}};color:{{n.fg}};border-radius:2px">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="{{n.icon}}"/></svg>
+      </a>
+    </sc-for>
+  </nav>
+
+  <div style="flex:1;min-width:0;display:grid;grid-template-columns:290px minmax(0,1fr);gap:14px;padding:18px">
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="position:relative;height:430px;border:3px solid #111;overflow:hidden;background:#7A1A12;clip-path:polygon(0 0,100% 0,100% 94%,0 100%)">
+        <div class="ht" style="position:absolute;inset:0;opacity:.35"></div>
+        <div style="position:absolute;width:260px;height:260px;border-radius:50%;background:#F29A2E;left:70px;top:-40px;border:3px solid #111"></div>
+        <div style="position:absolute;width:520px;height:90px;background:#111;left:-110px;top:230px;transform:rotate(-24deg)"></div>
+        <div style="position:absolute;left:16px;bottom:44px;font-family:Unbounded,sans-serif;font-weight:900;font-size:38px;line-height:.92;color:#F1ECE1">CHAIN<br>SAW<br>MAN</div>
+      </div>
+      <button style="height:60px;border:3px solid #111;background:#E0261B;color:#fff;font-family:Unbounded,sans-serif;font-weight:800;font-size:16px;box-shadow:5px 5px 0 #111">ЧИТАТЬ · ГЛ. 97</button>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+        <button style="height:44px;border:3px solid #111;background:#F1ECE1;font-size:15px;font-weight:700">Читаю ▾</button>
+        <button style="height:44px;border:3px solid #111;background:#F1ECE1;font-size:15px;font-weight:700">Скачать</button>
+        <button style="height:44px;border:3px solid #111;background:#F1ECE1;font-size:15px;font-weight:700">Обсуждение</button>
+        <button style="height:44px;border:3px solid #111;background:#F1ECE1;font-size:15px;font-weight:700">На сайте</button>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+      <div style="position:relative;border:3px solid #111;padding:20px 160px 20px 24px;background:#F1ECE1;overflow:hidden">
+        <div class="ht" style="position:absolute;inset:0;-webkit-mask-image:linear-gradient(100deg,transparent 45%,#000);mask-image:linear-gradient(100deg,transparent 45%,#000);opacity:.22"></div>
+        <div style="position:relative;font-family:'PT Mono',monospace;font-size:13px;letter-spacing:1px">МАНГА · 2018 · ЗАВЕРШЁН · <span style="background:#111;color:#F1ECE1;padding:1px 6px">18+</span></div>
+        <h1 style="position:relative;margin:8px 0 6px;font-family:Unbounded,sans-serif;font-weight:900;font-size:44px;line-height:1;letter-spacing:-1px">ЧЕЛОВЕК-<br>БЕНЗОПИЛА</h1>
+        <div style="position:relative;font-size:16px;font-style:italic">Chainsaw Man · Тацуки Фудзимото</div>
+        <div style="position:absolute;right:18px;top:18px;width:130px;height:130px;background:#111;clip-path:polygon(100% 50%,86.7% 59.8%,93.3% 75%,76.9% 76.9%,75% 93.3%,59.8% 86.7%,50% 100%,40.2% 86.7%,25% 93.3%,23.1% 76.9%,6.7% 75%,13.3% 59.8%,0 50%,13.3% 40.2%,6.7% 25%,23.1% 23.1%,25% 6.7%,40.2% 13.3%,50% 0,59.8% 13.3%,75% 6.7%,76.9% 23.1%,93.3% 25%,86.7% 40.2%)"></div>
+        <div style="position:absolute;right:22px;top:22px;width:122px;height:122px;background:#FFD23F;clip-path:polygon(100% 50%,86.7% 59.8%,93.3% 75%,76.9% 76.9%,75% 93.3%,59.8% 86.7%,50% 100%,40.2% 86.7%,25% 93.3%,23.1% 76.9%,6.7% 75%,13.3% 59.8%,0 50%,13.3% 40.2%,6.7% 25%,23.1% 23.1%,25% 6.7%,40.2% 13.3%,50% 0,59.8% 13.3%,75% 6.7%,76.9% 23.1%,93.3% 25%,86.7% 40.2%);display:flex;flex-direction:column;align-items:center;justify-content:center">
+          <b style="font-family:Unbounded,sans-serif;font-weight:900;font-size:30px;line-height:1">9.4</b><span style="font-family:'PT Mono',monospace;font-size:10px">93 785</span>
+        </div>
+      </div>
+
+      <div role="tablist" style="display:flex;gap:8px;flex-wrap:wrap">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="7">
+          <button role="tab" style="height:36px;padding:0 14px;border:2px solid #111;background:{{t.bg}};color:{{t.fg}};font-family:Unbounded,sans-serif;font-weight:500;font-size:12px;box-shadow:{{t.sh}}">{{t.label}}</button>
+        </sc-for>
+      </div>
+
+      <div style="flex:1;min-height:0;border:3px solid #111;background:#FBF8F1;overflow:hidden">
+        <sc-for list="{{chapters}}" as="c" hint-placeholder-count="7">
+          <div style="display:flex;align-items:center;gap:16px;height:46px;padding:0 18px;border-bottom:2px solid #111;background:{{c.bg}};color:{{c.fg}}">
+            <span style="font-family:Unbounded,sans-serif;font-weight:900;font-size:20px;width:48px">{{c.n}}</span>
+            <span style="flex:1;font-size:16px">{{c.title}}</span>
+            <span style="font-family:'PT Mono',monospace;font-size:13px">{{c.date}}</span>
+            <span style="width:12px;height:12px;background:{{c.dot}};transform:rotate(45deg)"></span>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const navs = [
+      ['Главная', 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'],
+      ['Каталог', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'],
+      ['Библиотека', 'M5 4v16M10 4v16M15 5l4 15'],
+      ['Загрузки', 'M12 4v11M7 10l5 5 5-5M5 20h14'],
+      ['Настройки', 'M12 9a3 3 0 100 6 3 3 0 000-6zM4 12h2M18 12h2M12 4v2M12 18v2']
+    ];
+    const nav = navs.map(([label, icon], i) => ({ label, icon, bg: i === 1 ? '#F1ECE1' : 'transparent', fg: i === 1 ? '#111' : '#F1ECE1' }));
+    const tabs = ['ГЛАВЫ', 'О ТАЙТЛЕ', 'СВЯЗАННОЕ', 'ПОХОЖЕЕ', 'ПЕРСОНАЖИ', 'ОТЗЫВЫ', 'ОБЛОЖКИ']
+      .map((label, i) => ({ label, bg: i === 0 ? '#111' : '#F1ECE1', fg: i === 0 ? '#F1ECE1' : '#111', sh: i === 0 ? '3px 3px 0 #E0261B' : 'none' }));
+    const chapters = [97, 96, 95, 94, 93, 92, 91].map((n, i) => ({
+      n, title: 'Том 11 · Глава ' + n, date: (14 - i) + '.12.2020',
+      bg: i === 1 ? '#111' : 'transparent', fg: i === 1 ? '#F1ECE1' : (i > 1 ? '#6B655A' : '#111'),
+      dot: i === 0 ? '#E0261B' : 'transparent'
+    }));
+    return { nav, tabs, chapters };
+  }
+}
+</script>
+</body>
+</html>
