@@ -27,6 +27,7 @@ mod reader;
 mod rich;
 mod search;
 mod settings;
+mod theme;
 mod title;
 
 use std::cell::RefCell;
@@ -37,6 +38,7 @@ use libsocial::search::EntityKind;
 use libsocial::{BookmarkFolder, Site};
 use polka_core::Core;
 use polka_core::downloads::DownloadEvent;
+use polka_core::palette::{DEFAULT_SEED, Rgb};
 use slint::ComponentHandle;
 use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
 use slint::winit_030::winit::keyboard::{Key, ModifiersState, NamedKey};
@@ -108,6 +110,7 @@ pub struct App {
     pub ui: AppWindow,
     pub images: Images,
     pub me: Option<Me>,
+    theme_seed: Rgb,
     navigation: Navigation,
     /// Раздел боковой панели, из которого открыли страницу.
     pub section: Screen,
@@ -179,7 +182,7 @@ pub fn spawn_blocking<T: Send + 'static>(
 
 pub fn run(core: Core) -> anyhow::Result<()> {
     let ui = AppWindow::new()?;
-    ui.global::<Theme>().set_dark(core.config.dark_theme);
+    theme::init(&ui, &core.config);
     let images = Images::new(
         core.client.clone(),
         polka_core::config::cache_dir().join("images"),
@@ -189,7 +192,8 @@ pub fn run(core: Core) -> anyhow::Result<()> {
     std::thread::spawn(move || {
         let _ = images::prune_cache(&polka_core::config::cache_dir().join("images"), cache_limit);
     });
-    let app = App {
+    let mut app = App {
+        theme_seed: DEFAULT_SEED,
         settings: settings::Settings::new(&core),
         home: home::HomeView::new(core.config.home_site, false),
         search: search::SearchView::default(),
@@ -211,6 +215,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
         core,
         ui: ui.clone_strong(),
     };
+    app.set_theme_seed(DEFAULT_SEED);
     APP.with(|cell| *cell.borrow_mut() = Some(app));
 
     wire_nav(&ui);
@@ -474,6 +479,10 @@ impl App {
             Some(me) => format!("@{}", me.username),
             None => "Гость".to_string(),
         };
+        let initial = me.as_ref().and_then(|me| me.username.chars().next()).unwrap_or('Г');
+        self.ui
+            .global::<Nav>()
+            .set_user_initial(initial.to_uppercase().to_string().into());
         self.ui.global::<Nav>().set_user(label.into());
         let changed = self.me.as_ref().map(|m| m.id) != self.core.user_id;
         self.me = me;

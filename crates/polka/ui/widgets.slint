@@ -13,33 +13,54 @@ export component Btn inherits Rectangle {
     in property <bool> compact: false;
     callback clicked();
 
+    in property <bool> hero;
+    in property <image> icon;
     property <bool> hover: touch.has-hover && enabled;
-    min-height: compact ? 26px : 32px;
-    min-width: label.preferred-width + (compact ? 16px : 28px);
+    property <bool> primary: kind == BtnKind.primary;
+    property <bool> secondary: kind == BtnKind.secondary;
+    property <color> foreground: !enabled ? Theme.text-faint
+        : primary ? Theme.on-accent : secondary ? Theme.tonal-fg
+        : kind == BtnKind.danger ? Theme.danger : Theme.text;
+    min-height: hero ? Theme.button-hero-height : compact ? Theme.button-compact-height : Theme.button-height;
+    min-width: row.preferred-width + (compact ? 16px : 28px);
     horizontal-stretch: 0;
-    border-radius: Theme.radius-small;
-    background: !enabled ? (kind == BtnKind.primary ? Theme.surface-3 : transparent)
-        : kind == BtnKind.primary ? (hover ? Theme.accent-hover : Theme.accent)
-        : kind == BtnKind.secondary ? (hover ? Theme.surface-3 : Theme.surface-2)
-        : kind == BtnKind.danger ? (hover ? Theme.danger-soft : transparent)
-        : (hover ? Theme.surface-2 : transparent);
-    border-width: kind == BtnKind.danger ? 1px : 0px;
-    border-color: Theme.danger;
+    vertical-stretch: 0;
+    border-radius: Theme.pill ? self.height / 2 : 0px;
+    background: !enabled ? Theme.surface-2
+        : primary ? (Theme.tone ? Theme.red : Theme.selected-bg)
+        : secondary ? (Theme.tone ? Theme.paper : Theme.tonal-bg)
+        : hover ? Theme.surface-2 : transparent;
+    border-width: Theme.tone ? (primary || secondary ? Theme.stroke : Theme.stroke-thin)
+        : kind == BtnKind.danger ? 1px : 0px;
+    border-color: Theme.tone ? Theme.ink : Theme.danger;
+    property <length> shadow-size: enabled && primary && Theme.tone ? 5px : 0px;
+    drop-shadow-offset-x: shadow-size;
+    drop-shadow-offset-y: shadow-size;
+    drop-shadow-color: shadow-size > 0px ? Theme.shadow-color : transparent;
     opacity: touch.pressed ? 0.85 : 1.0;
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { if (enabled) { clicked(); } }
 
-    label := Text {
-        text: root.text;
-        font-size: root.font-size;
-        font-weight: kind == BtnKind.primary ? 600 : 500;
-        color: !enabled ? Theme.text-faint
-            : kind == BtnKind.primary ? Theme.on-accent
-            : kind == BtnKind.danger ? Theme.danger
-            : Theme.text;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 10px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon; width: 22px; height: 22px;
+                image-fit: contain;
+                colorize: root.foreground;
+            }
+        }
+        Text {
+            text: root.secondary ? root.text : Theme.label(root.text);
+            font-size: root.hero ? 17px : root.font-size;
+            font-family: Theme.tone && root.primary ? Theme.font-display : Theme.font-text;
+            font-weight: Theme.tone ? (root.primary ? 800 : 700) : root.primary ? 700 : 600;
+            color: root.foreground;
+            vertical-alignment: center;
+        }
     }
     touch := TouchArea {
         enabled: root.enabled;
@@ -55,13 +76,13 @@ export component Chip inherits Rectangle {
     in property <string> badge;
     callback clicked();
     property <bool> hover: touch.has-hover;
-    min-height: 30px;
+    height: Theme.tone ? 32px : 36px;
     min-width: row.preferred-width + 24px;
     horizontal-stretch: 0;
-    border-radius: 15px;
-    background: selected ? Theme.accent-soft : hover ? Theme.surface-2 : transparent;
-    border-width: 1px;
-    border-color: selected ? Theme.accent : Theme.border;
+    border-radius: Theme.radius-tag;
+    background: selected ? (Theme.tone ? Theme.ink : Theme.scheme.secondary-container) : hover ? Theme.surface-2 : transparent;
+    border-width: selected ? 0px : 1px;
+    border-color: Theme.stroke-color;
     accessible-role: button;
     accessible-label: text;
     accessible-checked: selected;
@@ -72,7 +93,8 @@ export component Chip inherits Rectangle {
         Text {
             text: root.text;
             font-size: Theme.font-body;
-            color: root.selected ? Theme.accent : Theme.text;
+            color: root.selected ? (Theme.tone ? Theme.paper : Theme.scheme.on-secondary-container) : Theme.text;
+            font-weight: 600;
             vertical-alignment: center;
         }
         if root.badge != "": VerticalLayout {
@@ -97,6 +119,116 @@ export component Chip inherits Rectangle {
     }
 }
 
+export component TabBar inherits Rectangle {
+    background: Theme.tone ? transparent : Theme.scheme.surface-container;
+    border-radius: Theme.radius;
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        padding: Theme.tone ? 0px : 4px;
+        spacing: Theme.tone ? 8px : 4px;
+        @children
+    }
+}
+
+export component TabItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: Theme.tone ? 36px : 40px;
+    min-width: label.preferred-width + (Theme.tone ? 28px : 32px);
+    border-radius: Theme.pill ? self.height / 2 : 0px;
+    background: selected ? Theme.selected-bg : touch.has-hover ? Theme.surface-2 : transparent;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+    label := Text {
+        text: Theme.label(root.text);
+        font-family: Theme.tone ? Theme.font-display : Theme.font-text;
+        font-size: Theme.tone ? 12px : 14px;
+        font-weight: Theme.weight-label;
+        color: root.selected ? Theme.selected-fg : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Tag inherits Rectangle {
+    in property <string> text;
+    height: 30px;
+    min-width: label.preferred-width + 28px;
+    horizontal-stretch: 0;
+    background: Theme.tone ? Theme.paper : Theme.scheme.surface-container;
+    border-radius: Theme.radius-tag;
+    border-width: Theme.stroke-thin;
+    border-color: Theme.stroke-color;
+    label := Text {
+        text: Theme.label(root.text);
+        font-family: Theme.font-mono;
+        font-size: Theme.tone ? 12px : 13px;
+        font-weight: Theme.tone ? 400 : 600;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Halftone inherits Rectangle {
+    in property <color> ink: Theme.ink;
+    in property <float> density: 0.3;
+    if Theme.halftone: Image {
+        width: root.width;
+        height: root.height;
+        image-fit: preserve;
+        source: @image-url("textures/halftone.png");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        colorize: root.ink;
+        opacity: root.density;
+    }
+}
+
+component Burst inherits Path {
+    viewbox-width: 100;
+    viewbox-height: 100;
+    commands: "M100 50 L86.7 59.8 93.3 75 76.9 76.9 75 93.3 59.8 86.7 50 100 40.2 86.7 25 93.3 23.1 76.9 6.7 75 13.3 59.8 0 50 13.3 40.2 6.7 25 23.1 23.1 25 6.7 40.2 13.3 50 0 59.8 13.3 75 6.7 76.9 23.1 93.3 25 86.7 40.2 Z";
+}
+
+export component ScoreBadge inherits Rectangle {
+    in property <string> score;
+    in property <string> votes;
+    in property <bool> large;
+    width: large ? 130px : 84px;
+    height: self.width;
+    if Theme.tone: Burst { width: root.width; height: root.height; fill: Theme.ink; }
+    if Theme.tone: Burst {
+        x: 4px; y: 4px; width: root.width - 8px; height: root.height - 8px;
+        fill: Theme.score-bg;
+    }
+    if !Theme.tone: Path {
+        width: root.width; height: root.height;
+        viewbox-width: 100; viewbox-height: 100;
+        // В полярных координатах r = 45 + 4 cos(8φ), центр в точке (50, 50).
+        commands: "M99 50 C99 53.21 96.76 56.3 94.14 58.78 C91.51 61.26 88.91 63.21 87.88 65.69 C86.85 68.17 87.31 71.39 87.42 75 C87.52 78.61 86.92 82.38 84.65 84.65 C82.38 86.92 78.61 87.52 75 87.42 C71.39 87.31 68.17 86.85 65.69 87.88 C63.21 88.91 61.26 91.51 58.78 94.14 C56.3 96.76 53.21 99 50 99 C46.79 99 43.7 96.76 41.22 94.14 C38.74 91.51 36.79 88.91 34.31 87.88 C31.83 86.85 28.61 87.31 25 87.42 C21.39 87.52 17.62 86.92 15.35 84.65 C13.08 82.38 12.48 78.61 12.58 75 C12.69 71.39 13.15 68.17 12.12 65.69 C11.09 63.21 8.49 61.26 5.86 58.78 C3.24 56.3 1 53.21 1 50 C1 46.79 3.24 43.7 5.86 41.22 C8.49 38.74 11.09 36.79 12.12 34.31 C13.15 31.83 12.69 28.61 12.58 25 C12.48 21.39 13.08 17.62 15.35 15.35 C17.62 13.08 21.39 12.48 25 12.58 C28.61 12.69 31.83 13.15 34.31 12.12 C36.79 11.09 38.74 8.49 41.22 5.86 C43.7 3.24 46.79 1 50 1 C53.21 1 56.3 3.24 58.78 5.86 C61.26 8.49 63.21 11.09 65.69 12.12 C68.17 13.15 71.39 12.69 75 12.58 C78.61 12.48 82.38 13.08 84.65 15.35 C86.92 17.62 87.52 21.39 87.42 25 C87.31 28.61 86.85 31.83 87.88 34.31 C88.91 36.79 91.51 38.74 94.14 41.22 C96.76 43.7 99 46.79 99 50 Z";
+        fill: Theme.score-bg;
+    }
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: root.score; color: Theme.score-fg;
+            font-family: Theme.font-display;
+            font-size: Theme.tone ? 30px : 26px; font-weight: 900;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.votes; color: Theme.score-fg;
+            font-family: Theme.font-mono; font-size: 10px; font-weight: Theme.tone ? 400 : 700;
+            horizontal-alignment: center;
+        }
+    }
+}
+
 // Ссылка-текст: «Показать ещё», имя автора и так далее.
 export component LinkText inherits Text {
     callback clicked();
@@ -114,10 +246,11 @@ export component Cover inherits Rectangle {
     in property <image> source;
     in property <bool> loaded;
     in property <string> placeholder;
-    border-radius: Theme.radius-small;
+    border-radius: Theme.radius-cover;
     background: Theme.surface-2;
     clip: true;
     if !root.loaded && root.placeholder != "": Text {
+        x: 8px;
         width: parent.width - 16px;
         text: root.placeholder;
         font-size: Theme.font-small;
@@ -132,6 +265,7 @@ export component Cover inherits Rectangle {
         source: root.source;
         image-fit: cover;
     }
+    if Theme.tone: Rectangle { border-width: Theme.stroke-thin; border-color: Theme.ink; }
 }
 
 // Тайтл в сетке: каталог, библиотека, ленты.
@@ -152,7 +286,7 @@ export component TitleCard inherits Rectangle {
     width: Theme.card-width;
     height: Theme.card-height;
     border-radius: Theme.radius;
-    background: hover ? Theme.surface-2 : transparent;
+    background: hover && !Theme.tone ? Theme.scheme.surface-container-high : transparent;
     accessible-role: button;
     accessible-label: data.name;
     accessible-action-default => { clicked(); }
@@ -171,18 +305,21 @@ export component TitleCard inherits Rectangle {
                 y: 6px;
                 height: 20px;
                 width: badge.preferred-width + 12px;
-                border-radius: 4px;
-                background: #000000b0;
+                border-radius: Theme.tone ? 0px : 4px;
+                background: Theme.tone ? Theme.ink : #000000b0;
                 badge := Text {
                     text: root.data.badge;
                     font-size: 11px;
-                    color: #ffffff;
+                    color: Theme.tone ? Theme.paper : #ffffff;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
         }
         Text {
             text: root.data.name;
-            font-size: Theme.font-body;
+            font-size: 14px;
+            font-weight: 600;
             color: Theme.text;
             wrap: word-wrap;
             overflow: elide;
@@ -191,8 +328,9 @@ export component TitleCard inherits Rectangle {
         }
         Text {
             text: root.data.meta;
-            font-size: Theme.font-small;
-            color: Theme.text-dim;
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            color: Theme.text-faint;
             overflow: elide;
         }
     }
@@ -294,10 +432,41 @@ export component CardGrid inherits Flickable {
     }
 }
 
-export component Heading inherits Text {
-    font-size: Theme.font-h2;
-    font-weight: 600;
-    color: Theme.text;
+export component SectionTitle inherits Rectangle {
+    in property <string> text;
+    min-height: title.preferred-height;
+    min-width: title.preferred-width;
+    title := Text {
+        text: Theme.label(root.text);
+        font-family: Theme.font-display;
+        font-size: Theme.font-h1;
+        font-weight: Theme.weight-display;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+}
+
+export component Heading inherits Rectangle {
+    in property <string> text;
+    in property <TextVerticalAlignment> vertical-alignment: center;
+    min-width: label.preferred-width;
+    min-height: label.preferred-height + (Theme.tone ? 3px : 0px);
+    label := Text {
+        x: 0px; y: 0px;
+        text: Theme.label(root.text);
+        height: parent.height - (Theme.tone ? 3px : 0px);
+        font-family: Theme.font-display;
+        font-size: Theme.tone ? 17px : 22px;
+        font-weight: Theme.tone ? 800 : 800;
+        color: Theme.text;
+        vertical-alignment: root.vertical-alignment;
+    }
+    if Theme.tone: Rectangle {
+        x: 0px; y: label.height;
+        width: label.preferred-width;
+        height: 3px;
+        background: Theme.ink;
+    }
 }
 
 export component Dim inherits Text {
@@ -307,9 +476,12 @@ export component Dim inherits Text {
 }
 
 export component Card inherits Rectangle {
-    background: Theme.surface;
+    background: Theme.tone ? Theme.paper-light : Theme.scheme.surface-container;
+    drop-shadow-offset-x: Theme.shadow;
+    drop-shadow-offset-y: Theme.shadow;
+    drop-shadow-color: Theme.tone ? Theme.shadow-color : transparent;
     border-radius: Theme.radius;
-    border-width: 1px;
+    border-width: Theme.stroke;
     border-color: Theme.border;
 }
 
@@ -344,29 +516,6 @@ export component StatusPane inherits VerticalLayout {
     }
 }
 
-export component Toast inherits Rectangle {
-    in property <string> text;
-    callback close();
-    height: 44px;
-    border-radius: Theme.radius;
-    background: Theme.surface-3;
-    drop-shadow-blur: 12px;
-    drop-shadow-color: #00000060;
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 6px;
-        spacing: 10px;
-        Text {
-            text: root.text;
-            color: Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
-            horizontal-stretch: 1;
-        }
-        VerticalLayout { alignment: center; Btn { text: "✕"; kind: BtnKind.ghost; compact: true; clicked => { root.close(); } } }
-    }
-}
-
 export component Icon inherits Image {
     in property <color> tint: Theme.text;
     colorize: tint;
@@ -381,12 +530,15 @@ export component IconBtn inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     in property <bool> enabled: true;
+    in property <color> hover-bg: Theme.surface-3;
     in property <color> tint: active ? Theme.accent : Theme.text-dim;
     callback clicked();
-    width: 34px;
-    height: 34px;
-    border-radius: Theme.radius-small;
-    background: touch.has-hover && enabled ? Theme.surface-2 : transparent;
+    width: 40px;
+    height: 40px;
+    border-radius: Theme.tone ? 0px : 20px;
+    border-width: Theme.tone ? 2px : 0px;
+    border-color: Theme.ink;
+    background: touch.has-hover && enabled ? hover-bg : transparent;
     opacity: enabled ? 1 : 0.4;
     accessible-role: button;
     accessible-label: label;
@@ -396,6 +548,37 @@ export component IconBtn inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+}
+
+export component Toast inherits Rectangle {
+    in property <string> text;
+    callback close();
+    height: 44px;
+    border-radius: Theme.tone ? 0px : 20px;
+    background: Theme.tone ? Theme.ink : Theme.scheme.on-surface;
+    property <color> foreground: Theme.tone ? Theme.paper : Theme.scheme.surface;
+    border-width: Theme.stroke;
+    border-color: Theme.ink;
+    drop-shadow-offset-x: Theme.shadow;
+    drop-shadow-offset-y: Theme.shadow;
+    drop-shadow-color: Theme.tone ? Theme.shadow-accent : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 6px;
+        spacing: 10px;
+        Text {
+            text: root.text;
+            color: root.foreground;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        IconBtn {
+            label: "Закрыть"; icon: @image-url("icons/close.svg");
+            hover-bg: root.foreground.transparentize(88%);
+            tint: root.foreground; clicked => { root.close(); }
+        }
     }
 }
 
@@ -433,10 +616,14 @@ export struct RowData {
 export component RowItem inherits Rectangle {
     in property <RowData> data;
     in property <bool> clickable: true;
+    in property <bool> selected;
+    property <bool> inverted: Theme.tone && selected;
     callback clicked();
     min-height: data.shape == 2 ? 84px : 56px;
-    border-radius: Theme.radius-small;
-    background: touch.has-hover && clickable ? Theme.surface-2 : data.unread ? Theme.accent-soft : transparent;
+    border-radius: Theme.tone ? 0px : 20px;
+    background: inverted ? Theme.ink : touch.has-hover && clickable ? Theme.surface-3
+        : selected || data.unread ? Theme.accent-soft : transparent;
+    if Theme.tone: Rectangle { y: root.height - 2px; height: 2px; background: Theme.ink; }
     accessible-role: button;
     accessible-label: data.title;
     accessible-action-default => { clicked(); }
@@ -446,14 +633,16 @@ export component RowItem inherits Rectangle {
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
-        padding: 8px;
-        spacing: 12px;
+        padding: 10px;
+        padding-left: Theme.tone ? 18px : 12px;
+        padding-right: self.padding-left;
+        spacing: Theme.tone ? 16px : 14px;
         if root.data.shape == 1: VerticalLayout {
             alignment: start;
             Rectangle {
                 width: 40px;
                 height: 40px;
-                border-radius: 20px;
+                border-radius: Theme.tone ? 0px : 14px;
                 clip: true;
                 background: Theme.surface-3;
                 if root.data.has-image: Image {
@@ -469,6 +658,7 @@ export component RowItem inherits Rectangle {
             }
         }
         if root.data.shape == 2: Cover {
+            border-radius: Theme.radius-small;
             width: 48px;
             height: 68px;
             source: root.data.image;
@@ -482,9 +672,9 @@ export component RowItem inherits Rectangle {
                 spacing: 8px;
                 Text {
                     text: root.data.title;
-                    color: Theme.text;
+                    color: root.inverted ? Theme.paper : Theme.text;
                     font-size: Theme.font-body;
-                    font-weight: root.data.unread ? 600 : 400;
+                    font-weight: 700;
                     wrap: word-wrap;
                     max-lines: 2;
                     overflow: elide;
@@ -495,15 +685,15 @@ export component RowItem inherits Rectangle {
                     Rectangle {
                         height: 18px;
                         width: badge-text.preferred-width + 12px;
-                        border-radius: 9px;
+                        border-radius: Theme.tone ? 0px : 9px;
                         background: Theme.surface-3;
-                        badge-text := Text { text: root.data.badge; font-size: 11px; color: Theme.text-dim; }
+                        badge-text := Text { text: root.data.badge; font-family: Theme.font-mono; font-size: 11px; color: Theme.text-dim; }
                     }
                 }
             }
             if root.data.sub != "": Text {
                 text: root.data.sub;
-                color: Theme.text-dim;
+                color: root.inverted ? Theme.paper : Theme.text-dim;
                 font-size: Theme.font-small;
                 wrap: word-wrap;
                 max-lines: 3;
@@ -514,7 +704,8 @@ export component RowItem inherits Rectangle {
             alignment: start;
             Text {
                 text: root.data.meta;
-                color: Theme.text-faint;
+                font-family: Theme.font-mono;
+                color: root.inverted ? Theme.paper : Theme.text-faint;
                 font-size: Theme.font-small;
                 horizontal-alignment: right;
             }
@@ -562,7 +753,7 @@ export component CardStrip inherits Rectangle {
     in property <[TitleCardData]> items;
     callback open(int);
     height: Theme.card-height;
-    property <length> step: Theme.card-width + Theme.gap;
+    property <length> step: Theme.card-width + 20px;
     function shift(delta: length) {
         strip.content-x = clamp(strip.content-x + delta, min(0px, strip.width - strip.content-width), 0px);
     }
@@ -574,7 +765,7 @@ export component CardStrip inherits Rectangle {
             reject
         }
         strip := Flickable {
-            content-width: max(self.width, root.items.length * root.step - Theme.gap);
+            content-width: max(self.width, root.items.length * root.step - 20px);
             content-height: self.height;
             interactive: false;
             for card[i] in root.items: TitleCard {
@@ -596,4 +787,34 @@ export component CardStrip inherits Rectangle {
         text: "›"; accessible-label: "Листать вправо";
         clicked => { root.shift(-root.step); }
     }
+}
+
+// Тихий переключатель без рамок: сайты, второстепенные разделы. Выбранный
+// пункт выделен цветом и чертой снизу.
+export component TextTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 32px;
+    min-width: label.preferred-width + 8px;
+    horizontal-stretch: 0;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+    label := Text {
+        text: root.text;
+        font-size: Theme.font-body;
+        font-weight: root.selected ? 700 : 500;
+        color: root.selected ? Theme.text : touch.has-hover ? Theme.text-dim : Theme.text-faint;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.selected: Rectangle {
+        y: root.height - self.height;
+        height: Theme.tone ? 3px : 2px;
+        border-radius: Theme.tone ? 0px : 1px;
+        background: Theme.tone ? Theme.ink : Theme.accent;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }

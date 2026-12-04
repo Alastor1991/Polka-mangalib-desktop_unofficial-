@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Btn, Chip, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
+import { Btn, Chip, TextTab, SectionTitle, TabBar, TabItem, Card, Halftone, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export enum HomeTab { overview, latest, own, top, news }
@@ -40,19 +40,30 @@ component Overview inherits ScrollView {
     body := VerticalLayout {
         width: root.visible-width;
         padding: Theme.pad;
+        padding-top: 24px;
         alignment: start;
-        spacing: Theme.pad;
+        spacing: 36px;
         for block[b] in HomeState.blocks: VerticalLayout {
             spacing: Theme.gap;
-            if block.heading != "": Heading { text: block.heading; }
+            if block.heading != "": HorizontalLayout {
+                spacing: Theme.gap;
+                Heading { text: block.heading; }
+                Rectangle { horizontal-stretch: 1; }
+            }
             if block.group != "": Dim { text: block.group; }
             if block.cards.length > 0: CardStrip {
                 items: block.cards;
                 open(i) => { HomeState.open-block(b, i); }
             }
-            for item[i] in block.rows: RowItem {
-                data: item;
-                clicked => { HomeState.open-block(b, i); }
+            if block.rows.length > 0: Card {
+                VerticalLayout {
+                    padding: Theme.tone ? Theme.stroke : 12px;
+                    spacing: Theme.tone ? 0px : 6px;
+                    for item[i] in block.rows: RowItem {
+                        data: item;
+                        clicked => { HomeState.open-block(b, i); }
+                    }
+                }
             }
             if block.all-updates: HorizontalLayout {
                 alignment: start;
@@ -66,38 +77,45 @@ component Overview inherits ScrollView {
     }
 }
 
-component Tab inherits Chip {
+component Tab inherits TabItem {
     in property <HomeTab> value;
     selected: value == HomeState.tab;
     clicked => { HomeState.tab-chosen(value); }
 }
 
+component SitePicker inherits HorizontalLayout {
+    spacing: 14px;
+    alignment: start;
+    for name[i] in HomeState.sites: TextTab {
+        text: name; selected: i == HomeState.site;
+        clicked => { HomeState.site-chosen(i); }
+    }
+}
+
 export component HomeScreen inherits VerticalLayout {
+    property <bool> narrow: self.width < 1040px;
     spacing: Theme.gap;
     VerticalLayout {
         padding-left: Theme.pad;
+        padding-right: Theme.pad;
         padding-top: Theme.pad;
         spacing: Theme.gap;
+        if root.narrow: SitePicker {}
         HorizontalLayout {
-            alignment: start;
-            spacing: Theme.radius-small;
-            for name[i] in HomeState.sites: Chip {
-                text: name; selected: i == HomeState.site;
-                clicked => { HomeState.site-chosen(i); }
+            spacing: 16px;
+            TabBar {
+                Tab { text: "Главная"; value: HomeTab.overview; }
+                Tab { text: "Обновления"; value: HomeTab.latest; }
+                if HomeState.logged-in: Tab { text: "Мои обновления"; value: HomeTab.own; }
+                Tab { text: "Топ"; value: HomeTab.top; }
+                Tab { text: "Новости"; value: HomeTab.news; }
             }
-        }
-        HorizontalLayout {
-            alignment: start;
-            spacing: Theme.radius-small;
-            Tab { text: "Главная"; value: HomeTab.overview; }
-            Tab { text: "Обновления"; value: HomeTab.latest; }
-            if HomeState.logged-in: Tab { text: "Мои обновления"; value: HomeTab.own; }
-            Tab { text: "Топ"; value: HomeTab.top; }
-            Tab { text: "Новости"; value: HomeTab.news; }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.narrow: VerticalLayout { alignment: center; SitePicker {} }
         }
         if HomeState.tab == HomeTab.top: HorizontalLayout {
             alignment: start;
-            spacing: Theme.radius-small;
+            spacing: 8px;
             for period[i] in ["День", "Неделя", "Месяц"]: Chip {
                 text: period; selected: i == HomeState.time;
                 clicked => { HomeState.time-chosen(i); }
@@ -105,7 +123,7 @@ export component HomeScreen inherits VerticalLayout {
         }
         if HomeState.tab == HomeTab.top: HorizontalLayout {
             alignment: start;
-            spacing: Theme.radius-small;
+            spacing: 8px;
             for name[i] in HomeState.groups: Chip {
                 text: name; selected: i == HomeState.group;
                 clicked => { HomeState.group-chosen(i); }

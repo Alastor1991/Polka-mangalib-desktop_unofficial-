@@ -2,7 +2,7 @@
 
 use libsocial::models::Me;
 use polka_core::Core;
-use polka_core::config::Config;
+use polka_core::config::{Config, Look};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::models::strings;
@@ -89,6 +89,17 @@ pub fn wire(ui: &AppWindow) {
                 }
             });
         })
+    });
+    s.on_look_chosen(|index| {
+        let look = match index {
+            0 => Look::Expressive,
+            1 => Look::Screentone,
+            _ => return,
+        };
+        app_do(move |app| {
+            app.ui.global::<Theme>().set_look(look.into());
+            save_appearance(app, |config| config.look = look);
+        });
     });
     s.on_theme_toggled(|dark| app_do(move |app| set_theme(app, dark)));
     s.on_save(|| app_do(save));
@@ -194,9 +205,14 @@ fn save(app: &mut App) {
 /// Тема меняется сразу и сразу записывается: ждать «Сохранить» тут странно.
 fn set_theme(app: &mut App, dark: bool) {
     app.ui.global::<Theme>().set_dark(dark);
-    app.core.config.dark_theme = dark;
+    app.set_theme_seed(app.theme_seed);
+    save_appearance(app, |config| config.dark_theme = dark);
+}
+
+fn save_appearance(app: &mut App, change: impl Fn(&mut Config)) {
+    change(&mut app.core.config);
     let result = Config::load_file().and_then(|mut config| {
-        config.dark_theme = dark;
+        change(&mut config);
         config.save()
     });
     if let Err(e) = result {

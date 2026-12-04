@@ -1,7 +1,14 @@
 // Главное окно Полки: боковая панель разделов, экран раздела, всплывающее сообщение.
+import "fonts/PTMono.ttf";
+import "fonts/PTSerif-Bold.ttf";
+import "fonts/PTSerif-Italic.ttf";
+import "fonts/PTSerif-Regular.ttf";
+import "fonts/PolkaFlexWide.ttf";
+import "fonts/RobotoFlex.ttf";
+import "fonts/Unbounded.ttf";
 import { Nav, Screen } from "nav.slint";
 import { Palette, ScrollView } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { Theme, Look, Scheme } from "theme.slint";
 import { Toast, Icon, RowData } from "widgets.slint";
 import { DocPanel, DocState } from "doc.slint";
 import { HomeScreen, HomeState, HomeTab, HomeBlock } from "screens/home.slint";
@@ -18,7 +25,7 @@ import { RanobeScreen, RanobeState } from "screens/ranobe.slint";
 import { RichBlock } from "rich.slint";
 import { CommentsPanel, CommentsState, CommentRow } from "comments.slint";
 
-export { Nav, Screen, HomeState, HomeTab, HomeBlock, Theme, RowData, DocState, CatalogState, TitleState, ExtrasState, StatLine, ToggleLine, PeopleGroup, VoteInfo, ReviewRow, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock, CommentsState, CommentRow }
+export { Nav, Screen, HomeState, HomeTab, HomeBlock, Theme, Look, Scheme, RowData, DocState, CatalogState, TitleState, ExtrasState, StatLine, ToggleLine, PeopleGroup, VoteInfo, ReviewRow, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock, CommentsState, CommentRow }
 
 export { SearchState, SearchTab, EntityState }
 
@@ -28,38 +35,46 @@ component NavItem inherits Rectangle {
     in property <bool> selected;
     in property <string> badge;
     callback clicked();
-    height: 40px;
-    border-radius: Theme.radius;
-    background: selected ? Theme.accent-soft : touch.has-hover ? Theme.surface-2 : transparent;
+    height: Theme.tone ? 70px : 52px;
     accessible-role: tab;
     accessible-label: label;
     accessible-item-selected: selected;
     accessible-action-default => { clicked(); }
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 10px;
-        spacing: 12px;
-        VerticalLayout {
-            alignment: center;
-            Icon { source: root.icon; tint: root.selected ? Theme.accent : Theme.text-dim; }
+    indicator := Rectangle {
+        width: Theme.tone ? 52px : 56px;
+        height: Theme.tone ? 52px : 32px;
+        x: (parent.width - self.width) / 2;
+        y: 0px;
+        border-radius: Theme.tone ? 0px : 16px;
+        background: root.selected ? (Theme.tone ? Theme.paper : Theme.selected-bg)
+            : touch.has-hover ? (Theme.tone ? Theme.ink-soft : Theme.surface-3) : transparent;
+        Icon {
+            width: Theme.tone ? 24px : 22px;
+            height: self.width;
+            source: root.icon;
+            tint: root.selected ? (Theme.tone ? Theme.ink : Theme.selected-fg)
+                : Theme.tone ? Theme.paper : Theme.scheme.on-surface-variant;
         }
-        Text {
-            text: root.label;
-            color: root.selected ? Theme.accent : Theme.text;
-            font-weight: root.selected ? 600 : 400;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-        }
-        if root.badge != "": VerticalLayout {
-            alignment: center;
-            Rectangle {
-                height: 18px;
-                width: max(18px, b.preferred-width + 10px);
-                border-radius: 9px;
-                background: Theme.accent;
-                b := Text { text: root.badge; color: Theme.on-accent; font-size: 11px; font-weight: 700; }
+        if root.badge != "": Rectangle {
+            x: parent.width - self.width + 3px; y: -3px;
+            height: 18px; width: max(18px, count.preferred-width + 6px);
+            border-radius: 9px;
+            background: Theme.highlight;
+            count := Text {
+                text: root.badge; color: Theme.on-highlight; font-size: 11px;
+                font-family: Theme.font-mono;
+                horizontal-alignment: center; vertical-alignment: center;
             }
         }
+    }
+    Text {
+        y: indicator.height + 4px; height: parent.height - self.y;
+        text: Theme.label(root.label);
+        color: Theme.tone ? Theme.paper : Theme.text;
+        font-family: Theme.font-mono; font-size: Theme.tone ? 10px : 12px;
+        font-weight: Theme.tone ? 400 : 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -75,6 +90,7 @@ export component AppWindow inherits Window {
     min-width: 760px;
     min-height: 520px;
     background: Theme.bg;
+    default-font-family: Theme.font-text;
     default-font-size: Theme.font-body;
 
     init => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
@@ -85,8 +101,8 @@ export component AppWindow inherits Window {
 
     HorizontalLayout {
         if !fullscreen-reader: Rectangle {
-            width: 216px;
-            background: Theme.surface;
+            width: Theme.nav-width;
+            background: Theme.tone ? Theme.ink : Theme.scheme.surface;
             // Главная, Каталог, Поиск, Библиотека, Загрузки, Уведомления, Сообщения, Форум, Подборки, Карточки.
             // Внизу идут Профиль, Справка, Настройки и имя вошедшего.
             ScrollView {
@@ -94,17 +110,30 @@ export component AppWindow inherits Window {
                 content-width: self.visible-width;
                 content-height: max(self.visible-height, items.min-height);
                 items := VerticalLayout {
-                    padding: 12px;
-                    spacing: 4px;
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        height: 48px;
-                        Text {
-                            text: "Полка";
-                            font-size: 22px;
-                            font-weight: 700;
-                            color: Theme.text;
-                            vertical-alignment: center;
+                    width: parent.width;
+                    height: max(root.height, self.min-height);
+                    padding-top: Theme.tone ? 22px : 20px;
+                    padding-bottom: self.padding-top;
+                    spacing: Theme.tone ? 10px : 14px;
+                    Rectangle {
+                        height: Theme.tone ? 138px : 74px;
+                        if !Theme.tone: Rectangle {
+                            y: 0px; width: 56px; height: 56px; border-radius: 16px;
+                            background: Theme.scheme.surface-container-high;
+                            Text {
+                                text: "П"; font-family: Theme.font-display; font-size: 28px;
+                                font-weight: 900; color: Theme.scheme.on-primary-container;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                        }
+                        if Theme.tone: VerticalLayout {
+                            alignment: start;
+                            for letter in ["П", "О", "Л", "К", "А"]: Text {
+                                height: 24px; text: letter;
+                                color: Theme.paper; font-family: Theme.font-display;
+                                font-size: 26px; font-weight: 900;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
                         }
                     }
                     NavItem {
@@ -145,21 +174,25 @@ export component AppWindow inherits Window {
                         selected: Nav.section == Screen.settings;
                         clicked => { Nav.go(Screen.settings); }
                     }
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        height: 28px;
-                        Text {
-                            text: Nav.user;
-                            color: Theme.text-dim;
-                            font-size: Theme.font-small;
-                            overflow: elide;
-                            vertical-alignment: center;
+                    Rectangle {
+                        height: 40px;
+                        Rectangle {
+                            width: 40px; height: 40px;
+                            border-radius: Theme.tone ? 0px : 20px;
+                            background: Theme.tone ? Theme.paper : Theme.scheme.secondary-container;
+                            accessible-role: text;
+                            accessible-label: Nav.user;
+                            Text {
+                                text: Nav.user-initial; font-family: Theme.font-display;
+                                font-size: 16px; font-weight: 700;
+                                color: Theme.tone ? Theme.ink : Theme.scheme.on-secondary-container;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
                         }
                     }
                 }
             }
         }
-        if !fullscreen-reader: Rectangle { width: 1px; background: Theme.border; }
         Rectangle {
             horizontal-stretch: 1;
             if Nav.screen == Screen.home: HomeScreen {}

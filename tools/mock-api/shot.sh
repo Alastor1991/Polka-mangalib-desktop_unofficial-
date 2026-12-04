@@ -17,7 +17,7 @@ if [ "$who" = auth ]; then
   # Поддельный токен: мок принимает любой, на настоящий сервер он не уйдёт.
   echo '{"access_token":"test","refresh_token":null,"token_type":"Bearer","expires_at":4102444800,"client_id":"1"}' > "$home/config/polka/token.json"
 fi
-env XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" \
+env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" \
   SLINT_BACKEND=winit-software NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 "$@" \
   timeout 90 xvfb-run -a -s "-screen 0 1280x840x24" bash -c "
     '$root/target/debug/polka' 2>>'$root/target/shots/app.log' &
