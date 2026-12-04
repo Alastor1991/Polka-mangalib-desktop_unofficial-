@@ -1,4 +1,5 @@
 // Страница тайтла: обложка и действия слева, главы или серии справа.
+import { Nav } from "../nav.slint";
 import { ComboBox, ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Btn, BtnKind, Chip, Cover, IconBtn, Heading, Dim, Divider, StatusPane } from "../widgets.slint";
@@ -45,7 +46,6 @@ export global TitleState {
     in property <string> variant-label;
     in property <[ItemRow]> rows;
 
-    callback back();
     callback retry();
     callback folder-chosen(int);
     callback toggle-library();
@@ -136,7 +136,7 @@ export component TitleScreen inherits Rectangle {
         HorizontalLayout {
             padding: 12px;
             alignment: start;
-            Btn { text: "← Назад"; kind: BtnKind.ghost; clicked => { TitleState.back(); } }
+            Btn { text: "← Назад"; kind: BtnKind.ghost; clicked => { Nav.back(); } }
         }
         StatusPane {
             loading: TitleState.error == "";
@@ -154,7 +154,7 @@ export component TitleScreen inherits Rectangle {
                 alignment: start;
                 HorizontalLayout {
                     alignment: start;
-                    Btn { text: "← Назад"; kind: BtnKind.ghost; clicked => { TitleState.back(); } }
+                    Btn { text: "← Назад"; kind: BtnKind.ghost; clicked => { Nav.back(); } }
                 }
                 HorizontalLayout {
                     alignment: center;

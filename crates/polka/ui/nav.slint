@@ -1,0 +1,16 @@
+export enum Screen {
+    catalog, home, search, library, downloads, notifications, messages, forum, collections, cards, profile, help, settings,
+    title, entity, user, topic, collection, dialog, reader, ranobe
+}
+
+export global Nav {
+    in property <Screen> screen: Screen.catalog;
+    // Раздел боковой панели, который подсвечен.
+    in property <Screen> section: Screen.catalog;
+    in property <string> user;
+    in property <string> toast;
+    in property <int> downloads-active;
+    callback go(Screen);
+    callback back();
+    callback close-toast();
+}

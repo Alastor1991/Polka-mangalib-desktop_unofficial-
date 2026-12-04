@@ -1,5 +1,6 @@
 // Главное окно Полки: боковая панель разделов, экран раздела, всплывающее сообщение.
-import { Palette } from "std-widgets.slint";
+import { Nav, Screen } from "nav.slint";
+import { Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Toast, Icon, RowData } from "widgets.slint";
 import { DocPanel, DocState } from "doc.slint";
@@ -14,20 +15,7 @@ import { RanobeScreen, RanobeState } from "screens/ranobe.slint";
 import { RichBlock } from "rich.slint";
 import { CommentsPanel, CommentsState, CommentRow } from "comments.slint";
 
-export { Theme, RowData, DocState, CatalogState, TitleState, ExtrasState, StatLine, ToggleLine, PeopleGroup, VoteInfo, ReviewRow, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock, CommentsState, CommentRow }
-
-export enum Screen { catalog, library, downloads, settings, title, reader, ranobe }
-
-export global Nav {
-    in property <Screen> screen: Screen.catalog;
-    // Раздел боковой панели, который подсвечен (экран тайтла открыт из него).
-    in property <Screen> section: Screen.catalog;
-    in property <string> user;
-    in property <string> toast;
-    in property <int> downloads-active;
-    callback go(Screen);
-    callback close-toast();
-}
+export { Nav, Screen, Theme, RowData, DocState, CatalogState, TitleState, ExtrasState, StatLine, ToggleLine, PeopleGroup, VoteInfo, ReviewRow, ReaderState, RanobeState, LibraryState, DownloadsState, SettingsState, RichBlock, CommentsState, CommentRow }
 
 component NavItem inherits Rectangle {
     in property <image> icon;
@@ -94,55 +82,62 @@ export component AppWindow inherits Window {
         if !fullscreen-reader: Rectangle {
             width: 216px;
             background: Theme.surface;
-            VerticalLayout {
-                padding: 12px;
-                spacing: 4px;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    height: 48px;
-                    Text {
-                        text: "Полка";
-                        font-size: 22px;
-                        font-weight: 700;
-                        color: Theme.text;
-                        vertical-alignment: center;
+            // Главная, Каталог, Поиск, Библиотека, Загрузки, Уведомления, Сообщения, Форум, Подборки, Карточки.
+            // Внизу идут Профиль, Справка, Настройки и имя вошедшего.
+            ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: max(self.visible-height, items.min-height);
+                items := VerticalLayout {
+                    padding: 12px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        height: 48px;
+                        Text {
+                            text: "Полка";
+                            font-size: 22px;
+                            font-weight: 700;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
                     }
-                }
-                NavItem {
-                    icon: @image-url("icons/catalog.svg");
-                    label: "Каталог";
-                    selected: Nav.section == Screen.catalog;
-                    clicked => { Nav.go(Screen.catalog); }
-                }
-                NavItem {
-                    icon: @image-url("icons/library.svg");
-                    label: "Библиотека";
-                    selected: Nav.section == Screen.library;
-                    clicked => { Nav.go(Screen.library); }
-                }
-                NavItem {
-                    icon: @image-url("icons/download.svg");
-                    label: "Загрузки";
-                    badge: Nav.downloads-active > 0 ? Nav.downloads-active : "";
-                    selected: Nav.section == Screen.downloads;
-                    clicked => { Nav.go(Screen.downloads); }
-                }
-                Rectangle { vertical-stretch: 1; }
-                NavItem {
-                    icon: @image-url("icons/settings.svg");
-                    label: "Настройки";
-                    selected: Nav.section == Screen.settings;
-                    clicked => { Nav.go(Screen.settings); }
-                }
-                HorizontalLayout {
-                    padding-left: 12px;
-                    height: 28px;
-                    Text {
-                        text: Nav.user;
-                        color: Theme.text-dim;
-                        font-size: Theme.font-small;
-                        overflow: elide;
-                        vertical-alignment: center;
+                    NavItem {
+                        icon: @image-url("icons/catalog.svg");
+                        label: "Каталог";
+                        selected: Nav.section == Screen.catalog;
+                        clicked => { Nav.go(Screen.catalog); }
+                    }
+                    NavItem {
+                        icon: @image-url("icons/library.svg");
+                        label: "Библиотека";
+                        selected: Nav.section == Screen.library;
+                        clicked => { Nav.go(Screen.library); }
+                    }
+                    NavItem {
+                        icon: @image-url("icons/download.svg");
+                        label: "Загрузки";
+                        badge: Nav.downloads-active > 0 ? Nav.downloads-active : "";
+                        selected: Nav.section == Screen.downloads;
+                        clicked => { Nav.go(Screen.downloads); }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    NavItem {
+                        icon: @image-url("icons/settings.svg");
+                        label: "Настройки";
+                        selected: Nav.section == Screen.settings;
+                        clicked => { Nav.go(Screen.settings); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        height: 28px;
+                        Text {
+                            text: Nav.user;
+                            color: Theme.text-dim;
+                            font-size: Theme.font-small;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
                     }
                 }
             }

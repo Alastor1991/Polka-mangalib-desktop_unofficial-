@@ -30,15 +30,75 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use libsocial::models::Me;
+use libsocial::search::EntityKind;
 use libsocial::{BookmarkFolder, Site};
 use polka_core::Core;
 use polka_core::downloads::DownloadEvent;
 use slint::ComponentHandle;
+use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
+use slint::winit_030::winit::keyboard::{Key, ModifiersState, NamedKey};
+use slint::winit_030::{EventResult, WinitWindowAccessor};
 use tokio::sync::broadcast;
 
 slint::include_modules!();
 
 pub use images::Images;
+
+/// Адрес страницы. Для страниц сайта сохраняем ссылку вместе с параметрами и якорем.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Route {
+    Title(Site, String),
+    Entity(Site, EntityKind, String),
+    User(String),
+    Topic(String),
+    Collection(String),
+    Dialog(String),
+}
+
+impl Route {
+    fn web_url(&self) -> Option<String> {
+        match self {
+            Self::Title(..) => None,
+            Self::Entity(site, kind, slug) => Some(format!("{}/ru/{}/{}", site.origin(), kind.model(), slug)),
+            Self::User(url) | Self::Topic(url) | Self::Collection(url) | Self::Dialog(url) => Some(url.clone()),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Navigation {
+    route: Option<Route>,
+    history: Vec<Route>,
+    /// Номер открытия меняется и при возврате на тот же тайтл.
+    serial: u64,
+}
+
+impl Navigation {
+    /// Внешний адрес открывает браузер. В историю попадают только страницы окна.
+    fn open(&mut self, route: Route) -> Option<String> {
+        if let Some(url) = route.web_url() {
+            return Some(url);
+        }
+        if self.route.as_ref() != Some(&route)
+            && let Some(previous) = self.route.replace(route)
+        {
+            self.history.push(previous);
+        }
+        self.serial += 1;
+        None
+    }
+
+    fn back(&mut self) {
+        self.route = self.history.pop();
+        self.serial += 1;
+    }
+
+    fn clear(&mut self) {
+        self.route = None;
+        self.history.clear();
+        self.serial += 1;
+    }
+}
 
 /// Всё состояние окна.
 pub struct App {
@@ -46,7 +106,8 @@ pub struct App {
     pub ui: AppWindow,
     pub images: Images,
     pub me: Option<Me>,
-    /// Раздел боковой панели, из которого открыт тайтл.
+    navigation: Navigation,
+    /// Раздел боковой панели, из которого открыли страницу.
     pub section: Screen,
     pub catalog: catalog::Catalog,
     pub library: library::Library,
@@ -136,6 +197,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
         images,
         me: None,
         section: Screen::Catalog,
+        navigation: Navigation::default(),
         toast_id: 0,
         dev_read: None,
         core,
@@ -173,6 +235,41 @@ pub fn run(core: Core) -> anyhow::Result<()> {
 
 fn wire_nav(ui: &AppWindow) {
     let nav = ui.global::<Nav>();
+    nav.on_back(|| app_do(App::back));
+    let weak = ui.as_weak();
+    let mut modifiers = ModifiersState::empty();
+    ui.window().on_winit_window_event(move |_, event| {
+        let state = match event {
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Back,
+                ..
+            } => state,
+            WindowEvent::KeyboardInput { event, .. }
+                if modifiers == ModifiersState::ALT && event.logical_key == Key::Named(NamedKey::ArrowLeft) =>
+            {
+                if event.repeat {
+                    return EventResult::PreventDefault;
+                }
+                &event.state
+            }
+            WindowEvent::ModifiersChanged(keys) => {
+                modifiers = keys.state();
+                return EventResult::Propagate;
+            }
+            WindowEvent::Focused(false) => {
+                modifiers = ModifiersState::empty();
+                return EventResult::Propagate;
+            }
+            _ => return EventResult::Propagate,
+        };
+        if *state == ElementState::Pressed
+            && let Some(ui) = weak.upgrade()
+        {
+            ui.global::<Nav>().invoke_back();
+        }
+        EventResult::PreventDefault
+    });
     nav.on_go(|screen| app_do(move |app| app.go(screen)));
     nav.on_close_toast(|| {
         app_do(|app| app.ui.global::<Nav>().set_toast("".into()));
@@ -190,45 +287,77 @@ impl App {
 
     /// Переход в раздел боковой панели. Тайтл и читалка закрываются.
     pub fn go(&mut self, screen: Screen) {
-        docview::close(self);
-        comments::close(self);
-        self.close_reader();
-        self.title = None;
+        let show: fn(&mut App) = match screen {
+            Screen::Library => library::reload,
+            Screen::Downloads => downloads::reload,
+            Screen::Settings => settings::show,
+            Screen::Catalog => catalog::show,
+            _ => return,
+        };
+        self.navigation.clear();
+        self.close_page();
         self.images.forget_failed();
         self.section = screen;
+        self.ui.global::<Nav>().set_section(screen);
         self.show(screen);
-        match screen {
-            Screen::Library => library::reload(self),
-            Screen::Downloads => downloads::reload(self),
-            Screen::Settings => settings::show(self),
-            Screen::Catalog => catalog::show(self),
-            _ => {}
-        }
+        show(self);
     }
 
     /// Показывает экран, не трогая состояние разделов.
     pub fn show(&self, screen: Screen) {
-        let nav = self.ui.global::<Nav>();
-        nav.set_screen(screen);
-        if !matches!(screen, Screen::Title | Screen::Reader | Screen::Ranobe) {
-            nav.set_section(screen);
-        }
+        self.ui.global::<Nav>().set_screen(screen);
     }
 
-    /// Открывает страницу тайтла поверх текущего раздела.
-    pub fn open_title(&mut self, site: Site, slug: String) {
+    /// Ответ действует только на то открытие страницы, с которого ушёл запрос.
+    fn spawn_for_page<T: Send + 'static>(
+        &self,
+        future: impl Future<Output = T> + Send + 'static,
+        then: impl FnOnce(&mut App, T) + Send + 'static,
+    ) {
+        let serial = self.navigation.serial;
+        spawn(future, move |app, result| {
+            if app.navigation.serial == serial {
+                then(app, result);
+            }
+        });
+    }
+
+    fn close_page(&mut self) {
+        docview::close(self);
+        comments::close(self);
         self.close_reader();
-        self.ui.global::<Nav>().set_section(self.section);
-        title::open(self, site, slug);
-        self.show(Screen::Title);
+        self.title = None;
+        self.dev_read = None;
     }
 
-    /// Страница человека, команды, персонажа, издателя или франшизы. Пока своего
-    /// экрана нет, она открывается на сайте.
-    pub fn open_entity(&mut self, site: Site, kind: libsocial::search::EntityKind, slug_url: String) {
-        let url = format!("{}/ru/{}/{}", site.origin(), kind.path(), slug_url);
-        if let Err(e) = open::that_detached(&url) {
-            self.toast(format!("Не открылась страница: {e}"));
+    pub fn open_title(&mut self, site: Site, slug: String) {
+        self.open_route(Route::Title(site, slug));
+    }
+
+    pub fn open_entity(&mut self, site: Site, kind: EntityKind, slug: String) {
+        self.open_route(Route::Entity(site, kind, slug));
+    }
+
+    fn open_route(&mut self, route: Route) {
+        if let Some(url) = self.navigation.open(route) {
+            if let Err(e) = open::that_detached(url) {
+                self.toast(format!("Не открылась страница: {e}"));
+            }
+            return;
+        }
+        self.show_page();
+    }
+
+    fn show_page(&mut self) {
+        self.close_page();
+        if let Some(Route::Title(site, slug)) = &self.navigation.route {
+            title::open(self, *site, slug.clone());
+            self.show(Screen::Title);
+        } else {
+            self.show(self.section);
+            if self.section == Screen::Library {
+                library::reload(self);
+            }
         }
     }
 
@@ -237,12 +366,7 @@ impl App {
     pub fn open_link(&mut self, url: &str) {
         let site = self.doc_site();
         match links::parse(url, site) {
-            links::Link::Title(site, slug) => {
-                docview::close(self);
-                comments::close(self);
-                self.open_title(site, slug);
-            }
-            links::Link::Entity(site, kind, slug) => self.open_entity(site, kind, slug),
+            links::Link::Page(route) => self.open_route(route),
             links::Link::Web(url) => {
                 if let Err(e) = open::that_detached(&url) {
                     self.toast(format!("Не открылась ссылка: {e}"));
@@ -257,13 +381,18 @@ impl App {
         self.title.as_ref().map(|t| t.site).unwrap_or(Site::MangaLib)
     }
 
-    /// Возврат со страницы тайтла в раздел, из которого её открыли.
-    pub fn back_from_title(&mut self) {
-        comments::close(self);
-        self.title = None;
-        self.show(self.section);
-        if self.section == Screen::Library {
-            library::reload(self);
+    fn back(&mut self) {
+        if self.comments.is_some() {
+            comments::close(self);
+        } else if self.doc.is_some() {
+            docview::close(self);
+        } else if self.reader.is_some() || self.ranobe.is_some() {
+            self.close_reader();
+            self.show(Screen::Title);
+            title::refresh_local(self);
+        } else if self.navigation.route.is_some() {
+            self.navigation.back();
+            self.show_page();
         }
     }
 
@@ -424,8 +553,8 @@ impl App {
         let (Some(site), Some(slug)) = (parts.next().and_then(Site::from_key), parts.next()) else {
             return;
         };
-        self.dev_read = parts.next().and_then(|n| n.parse().ok());
         self.open_title(site, slug.to_string());
+        self.dev_read = parts.next().and_then(|n| n.parse().ok());
     }
 
     /// Номер главы для отладочного открытия, один раз.
@@ -441,5 +570,46 @@ pub fn human_error(e: &impl std::fmt::Display) -> String {
         "нет связи с сервером".into()
     } else {
         s
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    #[test]
+    fn back_reopens_each_title_then_returns_to_section() {
+        let first = Route::Title(Site::MangaLib, "12--first".into());
+        let next = Route::Title(Site::AnimeLib, "34--next".into());
+        let mut nav = Navigation::default();
+        nav.open(first.clone());
+        let first_visit = nav.serial;
+        let author = Route::Entity(Site::MangaLib, EntityKind::People, "17--author".into());
+        assert!(nav.open(author).is_some());
+        assert_eq!(nav.serial, first_visit);
+        nav.open(next.clone());
+        assert_eq!(nav.history, std::slice::from_ref(&first));
+        assert_eq!(nav.route.as_ref(), Some(&next));
+        nav.open(Route::Title(Site::MangaLib, "56--third".into()));
+        nav.back();
+        assert_eq!(nav.route, Some(next));
+        nav.back();
+        assert_eq!(nav.route, Some(first));
+        assert_ne!(nav.serial, first_visit);
+        nav.back();
+        assert_eq!(nav.route, None);
+        assert!(nav.history.is_empty());
+    }
+
+    #[test]
+    fn changing_section_discards_the_whole_history() {
+        let mut nav = Navigation::default();
+        nav.open(Route::Title(Site::MangaLib, "12--first".into()));
+        nav.open(Route::Title(Site::RanobeLib, "34--book".into()));
+        nav.clear();
+        assert_eq!(nav.route, None);
+        nav.open(Route::Title(Site::AnimeLib, "56--anime".into()));
+        nav.back();
+        assert_eq!(nav.route, None);
     }
 }

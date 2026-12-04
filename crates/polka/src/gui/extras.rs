@@ -22,7 +22,7 @@ use super::images::ImageReq;
 use super::models::{self, CardList, ListStatus, title_card};
 use super::{
     App, AppWindow, ExtrasState, ListState, PeopleGroup, ReviewRow, StatLine, TitleCardData, ToggleLine, VoteInfo,
-    app_do, human_error, spawn,
+    app_do, human_error,
 };
 
 /// Вкладки по порядку. Нулевая – главы или серии, её рисует `title`.
@@ -429,7 +429,7 @@ fn section<T, F>(
         return;
     };
     let future = request(client, v.extras.site, v.extras.slug.clone(), v.extras.title_id);
-    spawn(
+    app.spawn_for_page(
         async move { future.await.map_err(|e| human_error(&e)) },
         move |app, result| {
             let Some(v) = view_mut(app) else { return };
@@ -633,16 +633,16 @@ fn rate(app: &mut App, score: u8) {
     if !page.rate(score) {
         return;
     }
-    let (site, slug, id) = (page.site, page.slug.clone(), page.title_id());
+    let (site, id) = (page.site, page.title_id());
     if let Some(v) = title.extras.as_mut() {
         v.rating_busy = true;
     }
     super::title::push(app);
     push(app);
-    spawn(
+    app.spawn_for_page(
         async move { client.rate_title(site, id, score).await.map_err(|e| human_error(&e)) },
         move |app, result| {
-            let Some(title) = app.title.as_mut().filter(|t| t.site == site && t.slug == slug) else {
+            let Some(title) = app.title.as_mut() else {
                 return;
             };
             if let Some(v) = title.extras.as_mut() {
@@ -673,7 +673,7 @@ fn toggle_branch(app: &mut App, index: usize) {
     }
     let site = v.extras.site;
     push(app);
-    spawn(
+    app.spawn_for_page(
         async move {
             client
                 .toggle_branch_subscription(site, id)
@@ -705,7 +705,7 @@ fn toggle_voice(app: &mut App, index: usize) {
     };
     let (site, id) = (v.extras.site, v.extras.title_id);
     push(app);
-    spawn(
+    app.spawn_for_page(
         async move {
             client
                 .set_voice_subscriptions(site, id, &list)
@@ -713,7 +713,7 @@ fn toggle_voice(app: &mut App, index: usize) {
                 .map_err(|e| human_error(&e))
         },
         move |app, result| {
-            let Some(v) = view_mut(app).filter(|v| v.extras.title_id == id) else {
+            let Some(v) = view_mut(app) else {
                 return;
             };
             match result {
@@ -744,13 +744,12 @@ fn vote_similar(app: &mut App, index: usize, up: bool) {
     let Some(before) = v.extras.vote_similar(id, vote) else {
         return;
     };
-    let title_id = v.extras.title_id;
     push(app);
-    spawn(
+    app.spawn_for_page(
         async move { client.vote_similar(id, vote).await.map_err(|e| human_error(&e)) },
         move |app, result| {
             if let Err(e) = result {
-                if let Some(v) = view_mut(app).filter(|v| v.extras.title_id == title_id) {
+                if let Some(v) = view_mut(app) {
                     v.extras.restore_similar_votes(id, before);
                 }
                 app.toast(format!("Голос не учёлся: {e}"));
@@ -769,7 +768,7 @@ fn load_characters(app: &mut App) {
         return;
     };
     push(app);
-    spawn(
+    app.spawn_for_page(
         {
             let request = request.clone();
             async move { request.run(&client).await.map_err(|e| human_error(&e)) }
@@ -837,7 +836,7 @@ fn load_reviews(app: &mut App) {
         return;
     };
     push(app);
-    spawn(
+    app.spawn_for_page(
         {
             let request = request.clone();
             async move { request.run(&client).await.map_err(|e| human_error(&e)) }
@@ -867,13 +866,12 @@ fn vote_review(app: &mut App, index: usize, up: bool) {
     let Some(before) = v.extras.reviews.vote(id, vote) else {
         return;
     };
-    let title_id = v.extras.title_id;
     push(app);
-    spawn(
+    app.spawn_for_page(
         async move { client.vote_review(id, vote).await.map_err(|e| human_error(&e)) },
         move |app, result| {
             if let Err(e) = result {
-                if let Some(v) = view_mut(app).filter(|v| v.extras.title_id == title_id) {
+                if let Some(v) = view_mut(app) {
                     v.extras.reviews.restore_votes(id, before);
                 }
                 app.toast(format!("Голос не учёлся: {e}"));
@@ -890,19 +888,18 @@ fn delete_review(app: &mut App, index: usize) {
     let Some(id) = v.extras.reviews.items().get(index).map(|r| r.id) else {
         return;
     };
-    let title_id = v.extras.title_id;
     if v.confirm_delete != Some(id) {
         v.confirm_delete = Some(id);
         app.toast("Нажмите «Удалить» ещё раз, чтобы удалить отзыв.");
         return;
     }
     v.confirm_delete = None;
-    spawn(
+    app.spawn_for_page(
         async move { client.delete_review(id).await.map_err(|e| human_error(&e)) },
         move |app, result| {
             match result {
                 Ok(()) => {
-                    if let Some(v) = view_mut(app).filter(|v| v.extras.title_id == title_id) {
+                    if let Some(v) = view_mut(app) {
                         v.extras.reviews.remove(id);
                     }
                     app.toast("Отзыв удалён");
@@ -944,12 +941,11 @@ fn send_review(app: &mut App, draft: bool) {
         full,
         draft,
     };
-    let title_id = v.extras.title_id;
     push(app);
-    spawn(
+    app.spawn_for_page(
         async move { client.create_review(&review).await.map_err(|e| human_error(&e)) },
         move |app, result| {
-            let Some(v) = view_mut(app).filter(|v| v.extras.title_id == title_id) else {
+            let Some(v) = view_mut(app) else {
                 return;
             };
             v.sending = false;

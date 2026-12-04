@@ -15,7 +15,7 @@ use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
 use super::images::ImageReq;
 use super::models::{self, clock, short_date};
-use super::{App, AppWindow, ItemRow, TitleState, app_do, human_error, spawn, spawn_blocking};
+use super::{App, AppWindow, ItemRow, TitleState, app_do, human_error, spawn_blocking};
 
 pub struct TitleView {
     pub site: Site,
@@ -41,7 +41,6 @@ enum EpisodeAction {
 
 pub fn wire(ui: &AppWindow) {
     let s = ui.global::<TitleState>();
-    s.on_back(|| app_do(|app| app.back_from_title()));
     s.on_retry(|| {
         app_do(|app| {
             if let Some(view) = &mut app.title {
@@ -191,7 +190,7 @@ fn load(app: &mut App) {
     let Some(view) = &app.title else { return };
     let (site, slug, core) = (view.site, view.slug.clone(), app.core.clone());
     push(app);
-    spawn(
+    app.spawn_for_page(
         {
             let slug = slug.clone();
             async move { title::load(&core, site, &slug).await.map_err(|e| human_error(&e)) }
@@ -200,15 +199,7 @@ fn load(app: &mut App) {
     );
 }
 
-/// Ответ приходит с адресом тайтла: ответ для прежнего тайтла отбрасывается.
-fn is_current(app: &App, site: Site, slug: &str) -> bool {
-    app.title.as_ref().is_some_and(|v| v.site == site && v.slug == slug)
-}
-
 fn loaded(app: &mut App, site: Site, slug: String, result: Result<TitleData, String>) {
-    if !is_current(app, site, &slug) {
-        return;
-    }
     let data = match result {
         Ok(data) => data,
         Err(e) => {
@@ -303,24 +294,16 @@ fn load_bookmark(app: &mut App) {
     }
     let Some(view) = &app.title else { return };
     let (site, slug, client) = (view.site, view.slug.clone(), app.core.client.clone());
-    spawn(
-        {
-            let slug = slug.clone();
-            async move { client.bookmark(site, &slug).await.map_err(|e| human_error(&e)) }
-        },
-        move |app, result| {
-            if !is_current(app, site, &slug) {
-                return;
-            }
-            match result {
-                Ok(bookmark) => {
-                    if let Some(page) = app.title.as_mut().and_then(|v| v.page.as_mut()) {
-                        page.bookmark_loaded(&app.core, bookmark);
-                    }
-                    push(app);
+    app.spawn_for_page(
+        async move { client.bookmark(site, &slug).await.map_err(|e| human_error(&e)) },
+        move |app, result| match result {
+            Ok(bookmark) => {
+                if let Some(page) = app.title.as_mut().and_then(|v| v.page.as_mut()) {
+                    page.bookmark_loaded(&app.core, bookmark);
                 }
-                Err(e) => app.toast(format!("Закладка не загрузилась: {e}")),
+                push(app);
             }
+            Err(e) => app.toast(format!("Закладка не загрузилась: {e}")),
         },
     );
 }
@@ -354,19 +337,13 @@ fn folder_chosen(app: &mut App, index: i32) {
     let (site, slug, core) = (view.site, view.slug.clone(), app.core.clone());
     let current = page.bookmark.as_ref().map(|b| b.id);
     set_busy(app, Some("Сохраняю закладку…"));
-    spawn(
-        {
-            let slug = slug.clone();
-            async move {
-                title::set_folder(&core, site, &slug, folder, current)
-                    .await
-                    .map_err(|e| human_error(&e))
-            }
+    app.spawn_for_page(
+        async move {
+            title::set_folder(&core, site, &slug, folder, current)
+                .await
+                .map_err(|e| human_error(&e))
         },
         move |app, result| {
-            if !is_current(app, site, &slug) {
-                return;
-            }
             set_busy(app, None);
             match result {
                 Ok(bookmark) => {
@@ -386,6 +363,13 @@ fn set_busy(app: &mut App, text: Option<&str>) {
         view.busy = text.map(str::to_string);
     }
     push(app);
+}
+
+/// Экспорт и плеер могут закончить работу уже после перехода к другому тайтлу.
+fn clear_busy(app: &mut App, serial: u64) {
+    if app.navigation.serial == serial {
+        set_busy(app, None);
+    }
 }
 
 fn resume(app: &mut App) {
@@ -461,6 +445,7 @@ fn export(app: &mut App) {
     let Some(page) = &view.page else { return };
     let name = page.data.details.short.display_name().to_string();
     let out_dir = app.core.library.root().join("export");
+    let serial = app.navigation.serial;
     if view.site.is_ranobe() {
         if page.epub_chapters() == 0 {
             app.toast("Сначала скачайте главы: EPUB собирается из скачанного.");
@@ -480,9 +465,9 @@ fn export(app: &mut App) {
                     .map(|report| (file, report.skipped_images))
                     .map_err(|e| format!("{e:#}"))
             },
-            |app, result| {
+            move |app, result| {
                 let skipped = result.as_ref().map_or(0, |(_, n)| *n);
-                exported(app, result.map(|(file, _)| file));
+                exported(app, serial, result.map(|(file, _)| file));
                 if skipped > 0 {
                     app.toast(format!("EPUB собран без {skipped} иллюстраций: их не удалось скачать."));
                 }
@@ -506,12 +491,12 @@ fn export(app: &mut App) {
             }
             Ok::<PathBuf, String>(out_dir)
         },
-        exported,
+        move |app, result| exported(app, serial, result),
     );
 }
 
-fn exported(app: &mut App, result: Result<PathBuf, String>) {
-    set_busy(app, None);
+fn exported(app: &mut App, serial: u64, result: Result<PathBuf, String>) {
+    clear_busy(app, serial);
     match result {
         Ok(path) => {
             let folder = if path.is_dir() {
@@ -530,7 +515,7 @@ fn exported(app: &mut App, result: Result<PathBuf, String>) {
 
 fn load_episode(app: &mut App, id: u64, action: EpisodeAction) {
     let client = app.core.client.clone();
-    spawn(
+    app.spawn_for_page(
         async move { client.episode(id).await.map_err(|e| human_error(&e)) },
         move |app, result| episode_loaded(app, id, action, result),
     );
@@ -556,7 +541,11 @@ fn episode_action(app: &mut App, index: usize, action: EpisodeAction) {
         page.mark_started(&app.core, episode.id);
         let mut track = page.track(&app.core, &episode, player.as_ref());
         track.player_id = track.player_id.or(Some(player_id));
-        watch_player(polka_core::player::play_file(path, start, episode.title()), track);
+        watch_player(
+            app.navigation.serial,
+            polka_core::player::play_file(path, start, episode.title()),
+            track,
+        );
         return;
     }
     match page.episodes.get(&episode.id).cloned() {
@@ -637,6 +626,7 @@ fn run_episode_action(app: &mut App, episode: &Episode, details: &EpisodeDetails
             let title = format!("{} – {}", page.data.details.short.display_name(), episode.title());
             set_busy(app, Some("Запускаю плеер…"));
             watch_player(
+                app.navigation.serial,
                 async move {
                     let video = client
                         .resolve_video(&player, quality, None, true)
@@ -666,6 +656,7 @@ fn run_episode_action(app: &mut App, episode: &Episode, details: &EpisodeDetails
 /// Запускает плеер и следит за ним в фоне: сначала сообщает о запуске, а после
 /// закрытия плеера перечитывает прогресс.
 fn watch_player(
+    serial: u64,
     launch: impl Future<Output = Result<polka_core::player::Playback, String>> + Send + 'static,
     track: polka_core::player::Track,
 ) {
@@ -675,7 +666,7 @@ fn watch_player(
                 let message = playback.message.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     app_do(move |app| {
-                        set_busy(app, None);
+                        clear_busy(app, serial);
                         app.toast(message);
                     })
                 });
@@ -685,7 +676,7 @@ fn watch_player(
             Err(e) => {
                 let _ = slint::invoke_from_event_loop(move || {
                     app_do(move |app| {
-                        set_busy(app, None);
+                        clear_busy(app, serial);
                         app.toast(e);
                     })
                 });

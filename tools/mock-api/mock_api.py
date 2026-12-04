@@ -46,12 +46,20 @@ ROUTES = [
 ]
 
 
+def media(i, name, kind="Манга", site=1):
+    return {"id": 500 + i, "name": name, "rus_name": name, "slug": f"t{i}", "slug_url": f"{500+i}--t{i}", "site": site,
+            "cover": {"thumbnail": f"{BASE}/img/rel{i}.jpg", "default": f"{BASE}/img/rel{i}.jpg"},
+            "type": {"id": 1, "label": kind}}
+
+
+def relations():
+    return [{"order": 1, "related_type": {"id": "sequel", "label": "Продолжение"}, "media": media(1, "Вторая часть")},
+            {"order": 2, "related_type": {"id": "adaptation", "label": "Адаптация"}, "media": media(2, "Аниме-версия", "TV сериал", 5)},
+            {"order": 3, "related_type": {"id": "spin_off", "label": "Спин-офф"}, "media": media(3, "Будни второстепенного героя")}]
+
+
 def extras_get(path):
     """Разделы страницы тайтла, которых нет в фикстурах."""
-    def media(i, name, kind="Манга", site=1):
-        return {"id": 500 + i, "name": name, "rus_name": name, "slug_url": f"{500+i}--t{i}", "site": site,
-                "cover": {"thumbnail": f"{BASE}/img/rel{i}.jpg", "default": f"{BASE}/img/rel{i}.jpg"},
-                "type": {"id": 1, "label": kind}}
     if re.search(r"^/api/(manga|anime)/[^/]+/covers", path):
         return [{"id": i, "info": f"Том {i}", "cover": {"thumbnail": f"{BASE}/img/cv{i}.jpg", "md": f"{BASE}/img/cv{i}.jpg", "orig": f"{BASE}/img/cv{i}page.jpg"}} for i in range(1, 6)]
     if re.search(r"^/api/(manga|anime)/[^/]+/stats", path):
@@ -60,9 +68,7 @@ def extras_get(path):
         return {"bookmarks": {"count": 12500, "stats": [{"label": l, "value": v, "percent": p} for l, v, p in folders]},
                 "rating": {"count": 7885, "stats": [{"label": l, "value": v, "percent": p} for l, v, p in rates]}}
     if re.search(r"^/api/(manga|anime)/[^/]+/relations", path):
-        return [{"order": 1, "related_type": {"id": "sequel", "label": "Продолжение"}, "media": media(1, "Вторая часть")},
-                {"order": 2, "related_type": {"id": "adaptation", "label": "Адаптация"}, "media": media(2, "Аниме-версия", "TV сериал", 5)},
-                {"order": 3, "related_type": {"id": "spin_off", "label": "Спин-офф"}, "media": media(3, "Будни второстепенного героя")}]
+        return relations()
     if re.search(r"^/api/(manga|anime)/[^/]+/similar", path):
         return [{"id": 70 + i, "similar": why, "media": media(10 + i, name), "votes": {"up": up, "down": down, "user": None}}
                 for i, (name, why, up, down) in enumerate([("Похожая история", "по сюжету", 42, 3), ("Та же атмосфера", "по жанрам", 17, 1), ("Рисует тот же автор", "по рисовке", 9, 4), ("Ещё одна", "по жанрам", 2, 2)])]
@@ -156,6 +162,13 @@ class H(http.server.BaseHTTPRequestHandler):
         for pat, name in ROUTES:
             if re.search(pat, self.path):
                 body = load(name)
+                if name == "details_full.json":
+                    slug = self.path.partition("?")[0].rsplit("/", 1)[-1]
+                    for relation in relations():
+                        card = relation["media"]
+                        if slug == card["slug_url"]:
+                            body = json.dumps({"data": dict(card, model="anime" if card["site"] == 5 else "manga")})
+                            break
                 if name == "catalog_manga.json":
                     data = json.loads(body)
                     items = data["data"]

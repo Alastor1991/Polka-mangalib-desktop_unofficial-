@@ -46,7 +46,6 @@ impl Ranobe {
 
 pub fn wire(ui: &AppWindow) {
     let s = ui.global::<RanobeState>();
-    s.on_close(|| app_do(close));
     s.on_row_shown(|row| {
         app_do(move |app| {
             if let Some(p) = paragraph_of_row(app, row.max(0) as usize) {
@@ -134,12 +133,6 @@ pub fn open(app: &mut App, start: ReaderStart) {
     });
     app.show(Screen::Ranobe);
     load_chapter(app);
-}
-
-fn close(app: &mut App) {
-    app.close_reader();
-    app.show(Screen::Title);
-    super::title::refresh_local(app);
 }
 
 fn load_chapter(app: &mut App) {

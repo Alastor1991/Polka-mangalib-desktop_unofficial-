@@ -1,4 +1,5 @@
 // Читалка манги: лента для вебтунов и постраничный режим.
+import { Nav } from "../nav.slint";
 import { Theme } from "../theme.slint";
 import { Btn, BtnKind, IconBtn, StatusPane } from "../widgets.slint";
 
@@ -31,7 +32,6 @@ export global ReaderState {
     in property <bool> liked;
     in property <string> likes;
 
-    callback close();
     callback page-shown(int);
     callback next-page();
     callback prev-page();
@@ -72,7 +72,7 @@ export component ReaderScreen inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
-            if (event.text == Key.Escape) { ReaderState.close(); return accept; }
+            if (event.text == Key.Escape) { Nav.back(); return accept; }
             if (event.text == Key.RightArrow || event.text == Key.PageDown || (event.text == " " && !event.modifiers.shift)) {
                 if (ReaderState.paged) { ReaderState.next-page(); } else { flick.content-y = max(flick.height - flick.content-height, flick.content-y - flick.height * 0.85); }
                 return accept;
@@ -173,7 +173,7 @@ export component ReaderScreen inherits Rectangle {
             spacing: 10px;
             VerticalLayout {
                 alignment: center;
-                Btn { text: "← К тайтлу"; kind: BtnKind.ghost; clicked => { ReaderState.close(); } }
+                Btn { text: "← К тайтлу"; kind: BtnKind.ghost; clicked => { Nav.back(); } }
             }
             VerticalLayout {
                 alignment: center;

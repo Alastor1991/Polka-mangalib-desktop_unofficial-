@@ -1,13 +1,13 @@
 //! Куда ведёт ссылка из текста сайта: на тайтл, на страницу человека или команды,
 //! или наружу, в браузер.
 
+use super::Route;
 use libsocial::Site;
 use libsocial::search::EntityKind;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Link {
-    Title(Site, String),
-    Entity(Site, EntityKind, String),
+    Page(Route),
     Web(String),
     /// Служебная ссылка (таймкод видео), которой здесь некуда вести.
     Ignore,
@@ -46,24 +46,28 @@ pub fn parse(url: &str, site: Site) -> Link {
     let slug = parts.next().map(str::to_string);
     let web = || {
         if url.starts_with('/') {
-            Link::Web(format!("{}{url}", site.origin()))
+            format!("{}{url}", site.origin())
         } else {
-            Link::Web(url.to_string())
+            url.to_string()
         }
     };
     let Some(slug) = slug.filter(|s| !s.is_empty()) else {
-        return web();
+        return Link::Web(web());
     };
     match first {
-        Some("manga" | "book" | "anime") => Link::Title(site, slug),
+        Some("manga" | "book" | "anime") => Link::Page(Route::Title(site, slug)),
+        Some("user") => Link::Page(Route::User(web())),
+        Some("forum") => Link::Page(Route::Topic(web())),
+        Some("collection") => Link::Page(Route::Collection(web())),
+        Some("messages") => Link::Page(Route::Dialog(web())),
         Some(kind) => match EntityKind::ALL
             .into_iter()
             .find(|k| k.path() == kind || k.model() == kind)
         {
-            Some(kind) => Link::Entity(site, kind, slug),
-            None => web(),
+            Some(kind) => Link::Page(Route::Entity(site, kind, slug)),
+            None => Link::Web(web()),
         },
-        None => web(),
+        None => Link::Web(web()),
     }
 }
 
@@ -78,19 +82,23 @@ mod tests {
                 "https://mangalib.me/ru/manga/7965--chainsaw-man?section=info",
                 Site::AnimeLib
             ),
-            Link::Title(Site::MangaLib, "7965--chainsaw-man".into())
+            Link::Page(Route::Title(Site::MangaLib, "7965--chainsaw-man".into()))
         );
         assert_eq!(
             parse("/ru/book/42--kniga", Site::RanobeLib),
-            Link::Title(Site::RanobeLib, "42--kniga".into())
+            Link::Page(Route::Title(Site::RanobeLib, "42--kniga".into()))
         );
         assert_eq!(
             parse("https://mangalib.me/ru/people/113727--junji-itou", Site::MangaLib),
-            Link::Entity(Site::MangaLib, EntityKind::People, "113727--junji-itou".into())
+            Link::Page(Route::Entity(
+                Site::MangaLib,
+                EntityKind::People,
+                "113727--junji-itou".into()
+            ))
         );
         assert_eq!(
             parse("https://mangalib.me/ru/team/587--japit", Site::MangaLib),
-            Link::Entity(Site::MangaLib, EntityKind::Team, "587--japit".into())
+            Link::Page(Route::Entity(Site::MangaLib, EntityKind::Team, "587--japit".into()))
         );
     }
 

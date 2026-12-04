@@ -49,7 +49,6 @@ impl Reader {
 
 pub fn wire(ui: &AppWindow) {
     let s = ui.global::<ReaderState>();
-    s.on_close(|| app_do(close));
     s.on_page_shown(|i| {
         app_do(move |app| {
             let Some(reader) = &mut app.reader else { return };
@@ -108,12 +107,6 @@ pub fn open(app: &mut App, start: ReaderStart) {
     });
     app.show(Screen::Reader);
     load_chapter(app);
-}
-
-fn close(app: &mut App) {
-    app.close_reader();
-    app.show(Screen::Title);
-    super::title::refresh_local(app);
 }
 
 fn load_chapter(app: &mut App) {

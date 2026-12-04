@@ -1,4 +1,5 @@
 // Читалка ранобэ: текст главы одной колонкой. Место запоминается по абзацам.
+import { Nav } from "../nav.slint";
 import { Theme } from "../theme.slint";
 import { Btn, BtnKind, StatusPane } from "../widgets.slint";
 import { RichBlock, RichRow } from "../rich.slint";
@@ -21,7 +22,6 @@ export global RanobeState {
     in property <bool> liked;
     in property <string> likes;
 
-    callback close();
     callback row-shown(int);
     // Колонку докрутили до конца: последний абзац прочитан, даже если он не дошёл до верха.
     callback reached-end();
@@ -45,7 +45,7 @@ export component RanobeScreen inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
-            if (event.text == Key.Escape) { RanobeState.close(); return accept; }
+            if (event.text == Key.Escape) { Nav.back(); return accept; }
             if (event.text == Key.PageDown || (event.text == " " && !event.modifiers.shift)) {
                 flick.content-y = max(flick.height - flick.content-height, flick.content-y - flick.height * 0.85);
                 return accept;
@@ -145,7 +145,7 @@ export component RanobeScreen inherits Rectangle {
             spacing: 8px;
             VerticalLayout {
                 alignment: center;
-                Btn { text: "← К тайтлу"; kind: BtnKind.ghost; clicked => { RanobeState.close(); } }
+                Btn { text: "← К тайтлу"; kind: BtnKind.ghost; clicked => { Nav.back(); } }
             }
             VerticalLayout {
                 alignment: center;
