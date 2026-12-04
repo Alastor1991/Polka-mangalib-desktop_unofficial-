@@ -11,6 +11,7 @@
 | `Unbounded.ttf` | Unbounded | `ofl/unbounded` | урезан набор символов |
 | `PTSerif-Regular.ttf`, `PTSerif-Bold.ttf`, `PTSerif-Italic.ttf` | PT Serif | `ofl/ptserif` | без изменений |
 | `PTMono.ttf` | PT Mono | `ofl/ptmono` | без изменений |
+| `OpenSans.ttf` | Open Sans | `ofl/opensans` | срез ширины 100, вес переменный, урезан набор символов |
 
 Срезы делает `tools/fonts/make_fonts.py`. PT Serif и PT Mono не меняются: у
 ParaType зарезервированы имена, и изменённый файл пришлось бы переименовать.

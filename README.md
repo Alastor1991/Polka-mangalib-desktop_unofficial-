@@ -136,4 +136,4 @@ cargo test -p libsocial -- --ignored --test-threads=1   # живые прове�
 
 Код можно читать, менять и распространять, но любая производная работа тоже должна выходить под AGPL с открытым кодом. Это касается и сервисов: если кто-то запустит изменённую Полку или её части у себя на сервере и даст к ней доступ через сеть, он обязан открыть свой код пользователям этого сервера.
 
-Шрифты окна (Roboto Flex, Unbounded, PT Serif, PT Mono) распространяются по SIL Open Font License 1.1, подробности в [crates/polka/ui/fonts](crates/polka/ui/fonts/README.md).
+Шрифты окна (Roboto Flex, Unbounded, PT Serif, PT Mono, Open Sans) распространяются по SIL Open Font License 1.1, подробности в [crates/polka/ui/fonts](crates/polka/ui/fonts/README.md).

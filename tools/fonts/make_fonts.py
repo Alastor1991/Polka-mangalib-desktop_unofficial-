@@ -3,8 +3,8 @@
 
     python3 tools/fonts/make_fonts.py ПАПКА_С_ИСХОДНИКАМИ crates/polka/ui/fonts
 
-В папке с исходниками ждёт RobotoFlex.ttf (вариативный, ofl/robotoflex) и
-Unbounded.ttf (вариативный, ofl/unbounded). PT Serif и PT Mono кладутся в
+В папке с исходниками ждёт RobotoFlex.ttf (вариативный, ofl/robotoflex),
+Unbounded.ttf (вариативный, ofl/unbounded) и OpenSans.ttf (вариативный, ofl/opensans). PT Serif и PT Mono кладутся в
 репозиторий как есть: у них зарезервированы имена, менять файлы нельзя.
 
 Slint не умеет выбирать ширину шрифта, поэтому из Roboto Flex делаются два
@@ -56,6 +56,12 @@ def main():
         subset_file(tmp, dst / out)
     tmp.unlink()
     subset_file(src / "Unbounded.ttf", dst / "Unbounded.ttf")
+    # Open Sans (ofl/opensans) для оформления «Сайт»: обычная ширина, вес переменный.
+    font = TTFont(src / "OpenSans.ttf", lazy=False)
+    font = instancer.instantiateVariableFont(font, {"wdth": 100})
+    font.save(tmp)
+    subset_file(tmp, dst / "OpenSans.ttf")
+    tmp.unlink()
 
 
 if __name__ == "__main__":
