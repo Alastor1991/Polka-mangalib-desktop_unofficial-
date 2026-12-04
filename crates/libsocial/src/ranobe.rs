@@ -18,6 +18,8 @@
 //!   держит их рядом: `spans` параллелен `doc.blocks`;
 //! - пустой абзац нового вида – это `paragraph` без текста или только с `hardBreak`, он
 //!   тоже получает номер;
+//! - цитата `<blockquote>` в HTML режется целиком, а не по `<p>`, и получает номера
+//!   абзацев внутри неё;
 //! - список глав и ветки отдают общие `Client::chapters` и `Client::branches` с
 //!   `Site::RanobeLib`; у лицензированных тайтлов список глав пуст, а сортировать
 //!   главы надо по `Chapter::item_number`, а не по `number`: пролог бывает «0» или «0.1».
@@ -277,6 +279,40 @@ impl RanobeChapter {
         });
     }
 
+    /// Убирает картинки с этими адресами (ключи те же, что в `image_urls`). Блоки
+    /// остаются на местах, чтобы `spans` не разошёлся с `doc.blocks`: стикер без
+    /// картинки превращается в пустой ряд картинок, который ничего не рисует.
+    pub fn remove_pictures(&mut self, urls: &HashSet<String>) {
+        fn inlines(items: &mut Vec<Inline>, urls: &HashSet<String>) {
+            items.retain(|item| !matches!(item, Inline::Image(p) if urls.contains(image_url(p))));
+            for item in items {
+                if let Inline::Spoiler { content, .. } = item {
+                    inlines(content, urls);
+                }
+            }
+        }
+        fn blocks(list: &mut [Block], urls: &HashSet<String>) {
+            for block in list {
+                if let Block::Sticker(p) = block
+                    && urls.contains(image_url(p))
+                {
+                    *block = Block::Images(Vec::new());
+                    continue;
+                }
+                match block {
+                    Block::Paragraph(items) | Block::Heading { content: items, .. } => inlines(items, urls),
+                    Block::Quote(inner) | Block::Spoiler { blocks: inner, .. } => blocks(inner, urls),
+                    Block::List { items, .. } => items.iter_mut().for_each(|item| blocks(item, urls)),
+                    Block::Images(pictures) => pictures.retain(|p| !urls.contains(image_url(p))),
+                    Block::Sticker(_) | Block::TitleCard { .. } | Block::Rule => {}
+                }
+            }
+        }
+        if !urls.is_empty() {
+            blocks(&mut self.doc.blocks, urls);
+        }
+    }
+
     /// Место для закладки на абзац. Сайт кладёт в `progress` номер абзаца строкой.
     /// Сессия сохраняет это место при переходе или закрытии главы. Для автоотметки в начале
     /// главы она убирает `progress`. Порядковый номер главы берётся из `Chapter::item_number`.
@@ -295,15 +331,34 @@ pub fn paragraph_from_progress(progress: &str) -> Option<u32> {
     progress.trim().parse().ok().filter(|n| *n > 0)
 }
 
-/// Относительный адрес картинки превращает в полный. Абсолютные не трогает.
+/// Относительный адрес картинки превращает в полный. Адрес со своей схемой (`https:`,
+/// `data:` и любой другой) остаётся как есть: приклеить к нему домен сайта значит
+/// получить несуществующий путь. Что делать с не-http адресом, решает тот, кто качает.
 fn absolute_url(url: &str) -> String {
-    if url.starts_with("http://") || url.starts_with("https://") {
+    if has_scheme(url) {
         url.to_string()
     } else if let Some(rest) = url.strip_prefix("//") {
         format!("https://{rest}")
     } else {
         format!("{RANOBE_ORIGIN}/{}", url.trim_start_matches('/'))
     }
+}
+
+/// Начинается ли адрес со схемы вида `data:` по правилам URL: буква, затем буквы,
+/// цифры, `+`, `-` или `.` до двоеточия.
+fn has_scheme(url: &str) -> bool {
+    let Some((scheme, _)) = url.split_once(':') else {
+        return false;
+    };
+    let mut chars = scheme.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// Адрес картинки, который можно скачать: только `http` и `https`.
+pub fn is_fetchable_url(url: &str) -> bool {
+    let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
 }
 
 fn parse_content(content: &Value, attachments: &[ChapterAttachment]) -> (ContentFormat, Doc, Vec<ParagraphSpan>) {
@@ -429,52 +484,107 @@ fn resolve_image(node: &Value, attachments: &[ChapterAttachment]) -> Value {
 fn build_html(html: &str) -> (Doc, Vec<ParagraphSpan>) {
     let mut blocks = Vec::new();
     let mut spans = Vec::new();
-    for (number, chunk) in split_html(html) {
+    for (span, chunk) in split_html(html) {
         for (i, block) in Doc::from_html(chunk).blocks.into_iter().enumerate() {
             blocks.push(block);
-            spans.push(match number {
-                Some(first) if i == 0 => ParagraphSpan { first, count: 1 },
-                _ => ParagraphSpan::NONE,
-            });
+            spans.push(if i == 0 { span } else { ParagraphSpan::NONE });
         }
     }
     (Doc { blocks }, spans)
 }
 
-/// Режет HTML на абзацы `<p>` (с номером) и всё остальное между ними (без номера).
-/// Номер берётся из `data-paragraph-index`, а если его нет, считается по порядку.
-/// Сервер присылает только `<p>` и `<img>` верхнего уровня, вложенных `<p>` не бывает.
-fn split_html(html: &str) -> Vec<(Option<u32>, &str)> {
+/// Режет HTML на абзацы `<p>`, цитаты `<blockquote>` и всё остальное между ними. Номер
+/// абзаца берётся из `data-paragraph-index`, а если его нет, считается по порядку.
+/// Обычно сервер присылает только `<p>` и `<img>` верхнего уровня. Цитата режется
+/// целиком: если резать её по `<p>`, от неё остались бы пустая цитата и абзац
+/// без рамки. Номера абзацев внутри цитаты достаются её блоку, как в документе
+/// ProseMirror.
+fn split_html(html: &str) -> Vec<(ParagraphSpan, &str)> {
     let lower = html.to_ascii_lowercase();
     let mut out = Vec::new();
-    let (mut pos, mut from, mut seq) = (0usize, 0usize, 0u32);
-    while let Some(rel) = lower[from..].find("<p") {
-        let start = from + rel;
-        let is_p = matches!(
-            lower.as_bytes().get(start + 2),
-            Some(b'>' | b' ' | b'\n' | b'\t' | b'\r' | b'/')
-        );
-        if !is_p {
-            from = start + 2;
-            continue;
-        }
-        let Some(tag_len) = lower[start..].find('>') else {
-            break;
+    let (mut pos, mut seq) = (0usize, 0u32);
+    loop {
+        let p = find_tag(&lower, pos, "p");
+        let quote = find_tag(&lower, pos, "blockquote");
+        let (start, end, span) = match (p, quote) {
+            (_, Some(q)) if p.is_none_or(|p| q < p) => {
+                let end = quote_end(&lower, q);
+                let mut first = None;
+                let mut inner = q;
+                while let Some(at) = find_tag(&lower[..end], inner, "p") {
+                    let Some(tag_len) = lower[at..end].find('>') else {
+                        break;
+                    };
+                    seq = paragraph_index(&lower[at..=at + tag_len]).unwrap_or(seq + 1);
+                    first.get_or_insert(seq);
+                    inner = at + tag_len;
+                }
+                let span = first.map_or(ParagraphSpan::NONE, |first| ParagraphSpan {
+                    first,
+                    count: seq.saturating_sub(first) + 1,
+                });
+                (q, end, span)
+            }
+            (Some(start), _) => {
+                let Some(tag_len) = lower[start..].find('>') else {
+                    break;
+                };
+                let open_end = start + tag_len;
+                let end = lower[open_end..].find("</p>").map_or(html.len(), |i| open_end + i + 4);
+                seq = paragraph_index(&lower[start..=open_end]).unwrap_or(seq + 1);
+                (start, end, ParagraphSpan { first: seq, count: 1 })
+            }
+            _ => break,
         };
-        let open_end = start + tag_len;
-        let end = lower[open_end..].find("</p>").map_or(html.len(), |i| open_end + i + 4);
         if start > pos {
-            out.push((None, &html[pos..start]));
+            out.push((ParagraphSpan::NONE, &html[pos..start]));
         }
-        seq = paragraph_index(&lower[start..=open_end]).unwrap_or(seq + 1);
-        out.push((Some(seq), &html[start..end]));
+        out.push((span, &html[start..end]));
         pos = end;
-        from = end;
     }
     if pos < html.len() {
-        out.push((None, &html[pos..]));
+        out.push((ParagraphSpan::NONE, &html[pos..]));
     }
     out
+}
+
+/// Начало открывающего тега `<name` не раньше `from`. `<pre>` не считается за `<p>`.
+fn find_tag(lower: &str, from: usize, name: &str) -> Option<usize> {
+    let needle = format!("<{name}");
+    let mut at = from;
+    while let Some(rel) = lower.get(at..)?.find(&needle) {
+        let start = at + rel;
+        let next = lower.as_bytes().get(start + needle.len());
+        if matches!(next, Some(b'>' | b' ' | b'\n' | b'\t' | b'\r' | b'/')) {
+            return Some(start);
+        }
+        at = start + needle.len();
+    }
+    None
+}
+
+/// Конец цитаты, которая начинается в `start`, с учётом вложенных цитат. Если
+/// закрывающего тега нет, цитата тянется до конца текста.
+fn quote_end(lower: &str, start: usize) -> usize {
+    let (mut depth, mut at) = (0u32, start);
+    loop {
+        let open = find_tag(lower, at, "blockquote");
+        let close = lower[at..].find("</blockquote").map(|i| at + i);
+        match (open, close) {
+            (Some(o), Some(c)) if o < c => {
+                depth += 1;
+                at = o + "<blockquote".len();
+            }
+            (_, Some(c)) => {
+                depth = depth.saturating_sub(1);
+                at = c + "</blockquote".len();
+                if depth == 0 {
+                    return lower[at..].find('>').map_or(lower.len(), |i| at + i + 1);
+                }
+            }
+            _ => return lower.len(),
+        }
+    }
 }
 
 fn paragraph_index(open_tag: &str) -> Option<u32> {
@@ -635,6 +745,88 @@ mod tests {
         assert_eq!(ch.block_of_paragraph(99), ch.block_of_paragraph(4));
         let text = ch.doc.plain_text();
         assert!(text.starts_with("Пролог\n\nстрока с переносом & ещё") && text.ends_with("конец"));
+    }
+
+    #[test]
+    fn html_quote_keeps_its_paragraphs() {
+        let html = concat!(
+            "<p>до</p>",
+            "<blockquote><p data-paragraph-index=\"2\">цитата</p><blockquote><p>вложенная</p></blockquote></blockquote>",
+            "<pre>код</pre>",
+            "<p>после</p>",
+            "<blockquote>без абзацев</blockquote>",
+        );
+        let ch = RanobeChapter::from_value(&json!({"id": 1, "content": html})).unwrap();
+        assert_eq!(ch.doc.blocks.len(), ch.spans.len());
+        let quote = ch.block_of_paragraph(2).unwrap();
+        let Block::Quote(inner) = &ch.doc.blocks[quote] else {
+            panic!("цитата не стала блоком цитаты: {:?}", ch.doc.blocks[quote])
+        };
+        assert!(
+            matches!(&inner[0], Block::Paragraph(i) if matches!(&i[0], Inline::Text { text, .. } if text == "цитата"))
+        );
+        assert_eq!(ch.spans[quote], ParagraphSpan { first: 2, count: 2 });
+        assert_eq!(ch.block_of_paragraph(3), Some(quote));
+        // Пустых цитат от разрезанной по `<p>` цитаты нет.
+        let empty_quotes = ch
+            .doc
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, Block::Quote(inner) if inner.is_empty()))
+            .count();
+        assert_eq!(empty_quotes, 0);
+        let after = ch.block_of_paragraph(4).unwrap();
+        assert!(
+            matches!(&ch.doc.blocks[after], Block::Paragraph(i) if matches!(&i[0], Inline::Text { text, .. } if text == "после"))
+        );
+        assert_eq!(ch.paragraph_count(), 4);
+        assert!(ch.doc.plain_text().contains("без абзацев"));
+    }
+
+    #[test]
+    fn foreign_schemes_are_not_glued_to_site() {
+        let html = concat!(
+            "<img src=\"data:image/svg+xml;base64,PHN2Zy8+\">",
+            "<img src=\"//cdn.example.org/a.png\">",
+            "<img src=\"uploads/a:b.png\">",
+            "<p>текст</p>",
+        );
+        let ch = RanobeChapter::from_value(&json!({"id": 1, "content": html})).unwrap();
+        assert_eq!(
+            ch.image_urls(),
+            [
+                "data:image/svg+xml;base64,PHN2Zy8+",
+                "https://cdn.example.org/a.png",
+                "https://ranobelib.me/uploads/a:b.png"
+            ]
+        );
+        assert!(!is_fetchable_url(&ch.image_urls()[0]));
+        assert!(is_fetchable_url("HTTPS://ranobelib.me/a.png"));
+        assert!(is_fetchable_url(&ch.image_urls()[1]));
+    }
+
+    #[test]
+    fn removed_pictures_keep_paragraph_numbers() {
+        let data = json!({"id": 6, "content": {"type": "doc", "content": [
+            {"type": "image", "attrs": {"images": [{"image": "a"}, {"image": "b"}]}},
+            {"type": "paragraph", "content": [{"type": "text", "text": "один"}]},
+            {"type": "sticker", "attrs": {"stickers": [{"id": 5, "sticker_pack_id": 3, "name": "moon", "extension": "png"}]}},
+            {"type": "blockquote", "content": [{"type": "image", "attrs": {"images": [{"image": "a"}]}}, {"type": "paragraph"}]}
+        ]}, "attachments": [att("a", "1/chapters/6"), att("b", "1/chapters/6")]});
+        let mut ch = RanobeChapter::from_value(&data).unwrap();
+        let urls = ch.image_urls();
+        assert_eq!(urls.len(), 3);
+        let before = ch.spans.clone();
+        let gone: HashSet<String> = [urls[0].clone(), urls[2].clone()].into();
+        ch.remove_pictures(&gone);
+        assert_eq!(ch.spans, before);
+        assert_eq!(ch.doc.blocks.len(), ch.spans.len());
+        assert_eq!(ch.image_urls(), [urls[1].clone()]);
+        assert!(matches!(&ch.doc.blocks[2], Block::Images(p) if p.is_empty()));
+        assert!(matches!(
+            ch.doc.blocks[ch.block_of_paragraph(2).unwrap()],
+            Block::Quote(_)
+        ));
     }
 
     #[test]

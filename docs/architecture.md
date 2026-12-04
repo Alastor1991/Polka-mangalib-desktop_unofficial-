@@ -97,7 +97,7 @@ Websocket мини-чата (`chat::ChatSocket`) тоже идёт мимо оч
 
 ### Сайты
 
-`Site` перечисляет пять сайтов сети: MangaLib (1), SlashLib (2), RanobeLib (3), HentaiLib (4), AnimeLib (5). У каждого есть `id` для `Site-Id`, домен для `Referer` и `Origin`, ключ для путей на диске (`mangalib`, `ranobelib`...), раздел каталога (`catalog_path`: `anime` у AnimeLib, у остальных `manga`) и признаки `is_anime` и `is_ranobe`. Для RanobeLib загрузчик сохраняет текст и иллюстрации. Скачивание и экспорт книги доступны в терминале. Окно iced скрывает ранобэ в каталоге, на полке и в очереди.
+`Site` перечисляет пять сайтов сети: MangaLib (1), SlashLib (2), RanobeLib (3), HentaiLib (4), AnimeLib (5). У каждого есть `id` для `Site-Id`, домен для `Referer` и `Origin`, ключ для путей на диске (`mangalib`, `ranobelib`...), раздел каталога в API (`catalog_path`: `anime` у AnimeLib, у остальных `manga`), раздел страниц сайта (`web_path`: у RanobeLib `book`, иначе как в API) и признаки `is_anime` и `is_ranobe`. Для RanobeLib загрузчик сохраняет текст и иллюстрации. Скачивание и экспорт книги доступны в терминале. Окно iced скрывает ранобэ в каталоге, на полке и в очереди.
 
 ### Зеркала
 
