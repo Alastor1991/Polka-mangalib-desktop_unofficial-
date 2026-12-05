@@ -180,6 +180,7 @@ pub fn open(app: &mut App, site: Site, slug: String) {
     s.set_error("".into());
     s.set_has_cover(false);
     s.set_cover(Image::default());
+    s.set_banner(Image::default());
     if let Some(path) = local_cover {
         set_cover(app, ImageReq::File(path));
     }
@@ -249,17 +250,32 @@ fn set_cover(app: &mut App, req: ImageReq) {
         view.cover_key = Some(key);
     }
     if let Some(picture) = ready {
-        let s = app.ui.global::<TitleState>();
-        s.set_cover(picture.image());
-        s.set_has_cover(true);
+        show_cover(app, &picture.image());
     }
 }
 
 pub fn image_ready(app: &mut App, key: &str, image: &Image) {
     if app.title.as_ref().and_then(|v| v.cover_key.as_deref()) == Some(key) {
-        let s = app.ui.global::<TitleState>();
-        s.set_cover(image.clone());
-        s.set_has_cover(true);
+        show_cover(app, image);
+    }
+}
+
+fn show_cover(app: &App, image: &Image) {
+    let state = app.ui.global::<TitleState>();
+    state.set_cover(image.clone());
+    state.set_has_cover(true);
+    // Для фона достаточно маленькой копии. Одна и та же картинка работает и без видеокарты.
+    if app.ui.global::<super::Theme>().get_look() == super::Look::Site
+        && let Some(pixels) = image.to_rgba8()
+        && let Some(source) =
+            image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(pixels.width(), pixels.height(), pixels.as_bytes())
+    {
+        let height = (source.width() * 360 / 1170).clamp(1, source.height());
+        let crop = image::imageops::crop_imm(&source, 0, (source.height() - height) / 2, source.width(), height);
+        let small = image::imageops::thumbnail(&*crop, 96, 30);
+        let blurred = image::imageops::blur(&small, 2.0);
+        let buffer = slint::SharedPixelBuffer::clone_from_slice(blurred.as_raw(), blurred.width(), blurred.height());
+        state.set_banner(Image::from_rgba8(buffer));
     }
 }
 
@@ -704,22 +720,31 @@ pub fn push(app: &App) {
     let alt = d.short.eng_name.as_deref().unwrap_or(&d.short.name);
     s.set_alt_name(if alt == d.short.display_name() { "" } else { alt }.into());
     let mut facts = Vec::new();
+    let mut fact_rows = Vec::new();
+    let mut fact = |label: &str, value: &str| {
+        facts.push(value.to_owned());
+        fact_rows.push(super::TitleFact {
+            label: label.into(),
+            value: value.into(),
+        });
+    };
     if let Some(k) = &d.short.kind {
-        facts.push(k.label.clone());
+        fact("Тип", &k.label);
     }
     if let Some(st) = &d.short.status {
-        facts.push(st.label.clone());
+        fact("Статус", &st.label);
     }
     if let Some(y) = &d.short.release_date {
-        facts.push(y.clone());
+        fact("Дата выхода", y);
     }
     if let Some(a) = &d.short.age_restriction {
-        facts.push(a.label.clone());
+        fact("Возраст", &a.label);
     }
     if let Some(r) = d.short.rating.as_ref().filter(|r| r.average > 0.0) {
-        facts.push(format!("★ {:.1} ({} голосов)", r.average, r.votes));
+        fact("Оценка", &format!("★ {:.1} ({} голосов)", r.average, r.votes));
     }
     s.set_facts(facts.join(" · ").into());
+    s.set_fact_rows(ModelRc::new(VecModel::from(fact_rows)));
     s.set_genres(
         d.genres
             .iter()
@@ -749,6 +774,12 @@ pub fn push(app: &App) {
         if selected.is_none() {
             labels.insert(0, "+ В закладки".into());
         }
+        let plans = page
+            .bookmark
+            .is_none()
+            .then(|| labels.iter().position(|label| label == "В планах"))
+            .flatten();
+        s.set_plans_index(plans.map_or(-1, |index| index as i32));
         s.set_folders(models::strings(labels));
         // Без закладки первым идёт «+ В закладки», и номера папок сдвинуты на один.
         s.set_folder(selected.map(|i| i as i32).unwrap_or(0));

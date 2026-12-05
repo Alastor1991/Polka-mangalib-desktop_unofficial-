@@ -39,6 +39,7 @@ pub enum Look {
     #[default]
     Expressive,
     Screentone,
+    Site,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -191,10 +192,12 @@ mod tests {
     fn look_in_old_and_saved_settings() {
         let mut config: Config = toml::from_str("dark_theme = false").unwrap();
         assert_eq!(config.look, Look::Expressive);
-        config.look = Look::Screentone;
-        let saved = toml::to_string(&config).unwrap();
-        assert!(saved.contains("look = \"screentone\""));
-        assert_eq!(toml::from_str::<Config>(&saved).unwrap().look, Look::Screentone);
+        for (look, name) in [(Look::Screentone, "screentone"), (Look::Site, "site")] {
+            config.look = look;
+            let saved = toml::to_string(&config).unwrap();
+            assert!(saved.contains(&format!("look = \"{name}\"")));
+            assert_eq!(toml::from_str::<Config>(&saved).unwrap().look, look);
+        }
     }
 
     #[test]

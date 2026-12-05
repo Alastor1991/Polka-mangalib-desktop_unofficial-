@@ -1,16 +1,42 @@
+import { SettingsState } from "screens/settings.slint";
+
 export enum Screen {
     catalog, home, search, library, downloads, notifications, messages, forum, collections, cards, profile, help, settings,
     title, entity, user, topic, collection, dialog, reader, ranobe
 }
 
+export struct NavEntry {
+    icon: image,
+    label: string,
+    screen: Screen,
+    bottom: bool,
+    auth-only: bool,
+}
+
 export global Nav {
+    // Новые разделы добавляйте только сюда. Обе панели берут пункты из этого списка.
+    out property <[NavEntry]> entries: [
+        { icon: @image-url("icons/home.svg"), label: "Главная", screen: Screen.home, bottom: false, auth-only: false },
+        { icon: @image-url("icons/catalog.svg"), label: "Каталог", screen: Screen.catalog, bottom: false, auth-only: false },
+        { icon: @image-url("icons/library.svg"), label: "Библиотека", screen: Screen.library, bottom: false, auth-only: false },
+        { icon: @image-url("icons/download.svg"), label: "Загрузки", screen: Screen.downloads, bottom: false, auth-only: false },
+        { icon: @image-url("icons/settings.svg"), label: "Настройки", screen: Screen.settings, bottom: true, auth-only: false },
+    ];
+    public pure function available(entry: NavEntry) -> bool {
+        return !entry.auth-only || SettingsState.logged-in;
+    }
+    // Счётчики других разделов добавляйте сюда.
+    public pure function badge-for(screen: Screen) -> string {
+        return screen == Screen.downloads ? downloads-active : "";
+    }
     in property <Screen> screen: Screen.home;
     // Раздел боковой панели, который подсвечен.
     in property <Screen> section: Screen.home;
     in property <string> user;
     in property <string> user-initial;
+    in property <image> avatar;
     in property <string> toast;
-    in property <int> downloads-active;
+    in property <string> downloads-active;
     callback go(Screen);
     callback back();
     callback close-toast();

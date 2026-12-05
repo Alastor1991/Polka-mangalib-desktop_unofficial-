@@ -1,4 +1,5 @@
-// Главное окно Полки: боковая панель разделов, экран раздела, всплывающее сообщение.
+// В «Сайте» разделы окна находятся в шапке, в остальных оформлениях сбоку.
+import "fonts/OpenSans.ttf";
 import "fonts/PTMono.ttf";
 import "fonts/PTSerif-Bold.ttf";
 import "fonts/PTSerif-Italic.ttf";
@@ -6,10 +7,10 @@ import "fonts/PTSerif-Regular.ttf";
 import "fonts/PolkaFlexWide.ttf";
 import "fonts/RobotoFlex.ttf";
 import "fonts/Unbounded.ttf";
-import { Nav, Screen } from "nav.slint";
+import { Nav, NavEntry, Screen } from "nav.slint";
 import { Palette, ScrollView } from "std-widgets.slint";
 import { Theme, Look, Scheme } from "theme.slint";
-import { Toast, Icon, RowData, Halftone } from "widgets.slint";
+import { Toast, Icon, RowData, Btn, BtnKind } from "widgets.slint";
 import { DocPanel, DocState } from "doc.slint";
 import { HomeScreen, HomeState, HomeTab, HomeBlock } from "screens/home.slint";
 import { CatalogScreen, CatalogState } from "screens/catalog.slint";
@@ -80,6 +81,113 @@ component NavItem inherits Rectangle {
     }
 }
 
+component RailEntries inherits VerticalLayout {
+    in property <bool> bottom;
+    in property <length> gap;
+    vertical-stretch: 0;
+    for entry in Nav.entries: VerticalLayout {
+        if entry.bottom == root.bottom && Nav.available(entry): VerticalLayout {
+            padding-top: root.gap;
+            NavItem {
+                icon: entry.icon; label: entry.label;
+                selected: Nav.section == entry.screen;
+                badge: Nav.badge-for(entry.screen);
+                clicked => { Nav.go(entry.screen); }
+            }
+        }
+    }
+}
+
+component HeaderItem inherits Rectangle {
+    in property <NavEntry> entry;
+    property <bool> square: entry.bottom;
+    property <string> badge: Nav.badge-for(entry.screen);
+    property <color> foreground: Nav.section == entry.screen ? Theme.accent : square ? Theme.plain-fg : Theme.text;
+    width: square ? 32px : row.preferred-width;
+    height: 32px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.hover-bg : square ? Theme.plain-bg : transparent;
+    accessible-role: tab;
+    accessible-label: entry.label;
+    accessible-item-selected: Nav.section == entry.screen;
+    accessible-action-default => { Nav.go(entry.screen); }
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; source: root.entry.icon; tint: root.foreground; } }
+        if !root.square: Text {
+            text: root.entry.label;
+            color: root.foreground; font-size: 14px; font-weight: 600;
+            vertical-alignment: center;
+        }
+        if root.badge != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px; width: max(self.height, count.preferred-width + 8px);
+                border-radius: Theme.badge-radius; background: Theme.badge-bg;
+                count := Text {
+                    text: root.badge; color: Theme.badge-fg; font-size: 12px;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Nav.go(root.entry.screen); } }
+}
+
+component SiteHeader inherits Rectangle {
+    height: 56px;
+    background: Theme.header;
+    Rectangle {
+        width: min(1160px, parent.width - 32px);
+        Text {
+            x: 0px; width: self.preferred-width;
+            text: "Полка"; color: Theme.text; font-size: 22px; font-weight: 700;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            width: self.preferred-width;
+            for entry in Nav.entries: HorizontalLayout {
+                if !entry.bottom && Nav.available(entry): HorizontalLayout {
+                    padding-left: 17px; padding-right: 17px;
+                    VerticalLayout { alignment: center; HeaderItem { entry: entry; } }
+                }
+            }
+        }
+        HorizontalLayout {
+            x: parent.width - self.width;
+            width: self.preferred-width;
+            for entry in Nav.entries: HorizontalLayout {
+                if entry.bottom && Nav.available(entry): VerticalLayout {
+                    padding-right: 12px;
+                    alignment: center;
+                    HeaderItem { entry: entry; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                if !SettingsState.logged-in: Btn {
+                    text: "Вход"; icon: @image-url("icons/user.svg"); kind: BtnKind.primary;
+                    enabled: !SettingsState.login-busy;
+                    clicked => { SettingsState.login(); }
+                }
+                if SettingsState.logged-in: Rectangle {
+                    width: 32px; height: 32px; border-radius: 16px; clip: true;
+                    background: Theme.plain-bg;
+                    accessible-role: button; accessible-label: Nav.user;
+                    accessible-action-default => { Nav.go(Screen.settings); }
+                    if Nav.avatar.width > 0: Image { source: Nav.avatar; width: parent.width; height: parent.height; image-fit: cover; }
+                    if Nav.avatar.width == 0: Text {
+                        text: Nav.user-initial; color: Theme.text; font-weight: 600;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { Nav.go(Screen.settings); } }
+                }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Полка";
     icon: @image-url("../../../packaging/polka.svg");
@@ -97,13 +205,16 @@ export component AppWindow inherits Window {
 
     property <bool> fullscreen-reader: Nav.screen == Screen.reader || Nav.screen == Screen.ranobe;
 
+    property <bool> site-page: Theme.site && !fullscreen-reader;
+    if site-page: SiteHeader { y: 0px; }
     HorizontalLayout {
-        if !fullscreen-reader: Rectangle {
+        y: site-page ? 72px : 0px;
+        height: parent.height - self.y;
+        padding-left: site-page ? max(16px, (root.width - 1170px) / 2) : 0px;
+        padding-right: self.padding-left;
+        if !fullscreen-reader && !Theme.site: Rectangle {
             width: Theme.nav-width;
             background: Theme.rail-bg;
-            // В ночной печати панель отделена от листа линией белой туши.
-            // Главная, Каталог, Поиск, Библиотека, Загрузки, Уведомления, Сообщения, Форум, Подборки, Карточки.
-            // Внизу идут Профиль, Справка, Настройки и имя вошедшего.
             ScrollView {
                 horizontal-scrollbar-policy: always-off;
                 content-width: self.visible-width;
@@ -113,7 +224,7 @@ export component AppWindow inherits Window {
                     height: max(root.height, self.min-height);
                     padding-top: Theme.tone ? 22px : 20px;
                     padding-bottom: self.padding-top;
-                    spacing: Theme.tone ? 10px : 14px;
+                    property <length> gap: Theme.tone ? 10px : 14px;
                     Rectangle {
                         height: Theme.tone ? 116px : 74px;
                         if !Theme.tone: Rectangle {
@@ -135,42 +246,13 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    NavItem {
-                        icon: @image-url("icons/home.svg");
-                        label: "Главная";
-                        selected: Nav.section == Screen.home;
-                        clicked => { Nav.go(Screen.home); }
-                    }
-                    NavItem {
-                        icon: @image-url("icons/catalog.svg");
-                        label: "Каталог";
-                        selected: Nav.section == Screen.catalog;
-                        clicked => { Nav.go(Screen.catalog); }
-                    }
-                    NavItem {
-                        icon: @image-url("icons/library.svg");
-                        label: "Библиотека";
-                        selected: Nav.section == Screen.library;
-                        clicked => { Nav.go(Screen.library); }
-                    }
-                    NavItem {
-                        icon: @image-url("icons/download.svg");
-                        label: "Загрузки";
-                        badge: Nav.downloads-active > 0 ? Nav.downloads-active : "";
-                        selected: Nav.section == Screen.downloads;
-                        clicked => { Nav.go(Screen.downloads); }
-                    }
-                    Rectangle { vertical-stretch: 1; }
-                    NavItem {
-                        icon: @image-url("icons/settings.svg");
-                        label: "Настройки";
-                        selected: Nav.section == Screen.settings;
-                        clicked => { Nav.go(Screen.settings); }
-                    }
+                    RailEntries { gap: items.gap; }
+                    Rectangle { min-height: items.gap; vertical-stretch: 1; }
+                    RailEntries { bottom: true; gap: items.gap; }
                     Rectangle {
-                        height: 40px;
+                        height: 40px + items.gap;
                         Rectangle {
-                            width: 40px; height: 40px;
+                            y: items.gap; width: 40px; height: 40px;
                             border-radius: Theme.tone ? 0px : 20px;
                             background: Theme.tone ? Theme.rail-selected-bg : Theme.scheme.primary-container;
                             accessible-role: text;
@@ -191,7 +273,7 @@ export component AppWindow inherits Window {
             // Слой содержимого над окном. В «Экспрессиве» это лист светлее фона
             // со скруглённым углом и мягкой тенью, в «Скринтоне» бумага, на
             // которую панель разделов отбрасывает растровую тень.
-            if !fullscreen-reader && !Theme.tone: Rectangle {
+            if !fullscreen-reader && !Theme.tone && !Theme.site: Rectangle {
                 background: Theme.sheet;
                 border-top-left-radius: 32px;
                 drop-shadow-blur: Theme.dark ? 24px : 0px;

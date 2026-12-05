@@ -7,7 +7,7 @@ use polka_core::feeds::Home;
 
 use super::super::images::{ImageReq, Images};
 use super::super::models::{self, CardList, RowList};
-use super::super::{HomeBlock, Route, RowData};
+use super::super::{HomeBlock, Route, RowData, TitleCardData};
 
 #[derive(Clone)]
 pub(super) enum Action {
@@ -48,8 +48,9 @@ impl Block {
         }
     }
 
-    fn card(&mut self, images: &mut Images, site: Site, title: &TitleShort, views: Option<u64>) {
-        push_card(&mut self.cards, images, site, title, views);
+    fn card(&mut self, images: &mut Images, site: Site, title: &TitleShort, card: TitleCardData) {
+        self.cards
+            .push(images, card, models::cover_req(title.site().unwrap_or(site), title));
         self.actions.push(Action::title(site, title));
     }
 
@@ -67,12 +68,17 @@ impl Block {
     }
 }
 
-pub(super) fn push_card(cards: &mut CardList, images: &mut Images, site: Site, title: &TitleShort, views: Option<u64>) {
-    let mut card = models::title_card(title);
-    if let Some(views) = views {
-        card.meta = format!("Просмотры: {views}").into();
+pub(super) fn feed_card(item: &FeedTitle) -> TitleCardData {
+    let mut card = models::title_card(&item.title);
+    if let Some(chapter) = item.items.first().filter(|chapter| !chapter.number.is_empty()) {
+        let label = if chapter.is_episode() {
+            "Серия"
+        } else {
+            "Глава"
+        };
+        card.chapter = format!("{label} {}", chapter.number).into();
     }
-    cards.push(images, card, models::cover_req(title.site().unwrap_or(site), title));
+    card
 }
 
 pub(super) fn update_row(item: &FeedTitle) -> RowData {
@@ -159,7 +165,7 @@ pub(super) fn build(home: &Home, site: Site, images: &mut Images) -> Vec<Block> 
     ] {
         let mut block = Block::new(heading);
         for item in items {
-            block.card(images, site, &item.title, None);
+            block.card(images, site, &item.title, feed_card(item));
         }
         block.finish(&mut blocks);
     }
@@ -179,7 +185,9 @@ pub(super) fn build(home: &Home, site: Site, images: &mut Images) -> Vec<Block> 
         heading = "";
         block.data.group = kind.label().into();
         for entry in &group.entries {
-            block.card(images, site, &entry.title, Some(entry.views));
+            let mut card = models::title_card(&entry.title);
+            card.meta = format!("Просмотры: {}", entry.views).into();
+            block.card(images, site, &entry.title, card);
         }
         block.finish(&mut blocks);
     }

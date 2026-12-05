@@ -1,7 +1,7 @@
 // Настройки: аккаунт, вид, сеть, загрузки.
-import { LineEdit, ComboBox, ScrollView, Switch } from "std-widgets.slint";
+import { ComboBox, ScrollView, Switch } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Btn, BtnKind, Chip, Heading, Dim, FormRow } from "../widgets.slint";
+import { Btn, BtnKind, Field, Chip, Heading, Dim, FormRow } from "../widgets.slint";
 
 export global SettingsState {
     in property <bool> logged-in;
@@ -40,7 +40,7 @@ export global SettingsState {
 component DarkSwitch inherits Rectangle {
     in property <string> label;
     width: 48px; height: 28px;
-    border-radius: Theme.pill ? 14px : 0px;
+    border-radius: Theme.pill || Theme.site ? 14px : 0px;
     border-width: Theme.stroke-thin;
     border-color: Theme.stroke-color;
     background: Theme.dark ? Theme.selected-bg : Theme.surface-2;
@@ -52,7 +52,7 @@ component DarkSwitch inherits Rectangle {
     Rectangle {
         width: 18px; height: self.width;
         x: Theme.dark ? parent.width - self.width - 5px : 5px;
-        border-radius: Theme.pill ? 9px : 0px;
+        border-radius: Theme.pill || Theme.site ? 9px : 0px;
         background: Theme.dark ? Theme.selected-fg : Theme.text;
     }
     forward-focus: focus;
@@ -66,6 +66,8 @@ component DarkSwitch inherits Rectangle {
 }
 
 export component SettingsScreen inherits Rectangle {
+    background: Theme.site ? Theme.panel : transparent;
+    border-radius: Theme.radius;
     ScrollView {
         VerticalLayout {
             padding: Theme.pad;
@@ -95,8 +97,9 @@ export component SettingsScreen inherits Rectangle {
             FormRow {
                 alignment: start;
                 label: "Оформление";
-                Chip { text: "Экспрессив"; selected: !Theme.tone; clicked => { SettingsState.look-chosen(0); } }
+                Chip { text: "Экспрессив"; selected: !Theme.tone && !Theme.site; clicked => { SettingsState.look-chosen(0); } }
                 Chip { text: "Скринтон"; selected: Theme.tone; clicked => { SettingsState.look-chosen(1); } }
+                Chip { text: "Сайт"; selected: Theme.site; clicked => { SettingsState.look-chosen(2); } }
             }
             FormRow {
                 alignment: start;
@@ -107,7 +110,7 @@ export component SettingsScreen inherits Rectangle {
             Heading { text: "Сеть"; }
             FormRow {
                 label: "Сетевой интерфейс";
-                LineEdit {
+                Field {
                     placeholder-text: "например enp4s0";
                     text <=> SettingsState.interface;
                     edited => { SettingsState.changed(); }
@@ -115,7 +118,7 @@ export component SettingsScreen inherits Rectangle {
             }
             FormRow {
                 label: "Прокси";
-                LineEdit {
+                Field {
                     placeholder-text: "socks5h://127.0.0.1:1080";
                     text <=> SettingsState.proxy;
                     edited => { SettingsState.changed(); }
@@ -150,7 +153,7 @@ export component SettingsScreen inherits Rectangle {
             }
             FormRow {
                 label: "Кэш картинок, МБ";
-                LineEdit {
+                Field {
                     input-type: number;
                     text <=> SettingsState.cache-limit;
                     edited => { SettingsState.changed(); }

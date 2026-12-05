@@ -108,12 +108,15 @@ impl<T: WithImage> ImageList<T> {
 /// Карточка тайтла из каталога, ленты или поиска.
 pub fn title_card(t: &TitleShort) -> TitleCardData {
     let kind = t.kind.as_ref().map(|k| k.label.as_str()).unwrap_or("");
-    let rating = t
-        .rating
-        .as_ref()
-        .filter(|r| r.average > 0.0)
+    let rating = t.rating.as_ref().filter(|r| r.average > 0.0);
+    let rating_label = rating
         .map(|r| format!("★ {:.1}", r.average).replace('.', ","))
         .unwrap_or_default();
+    let score = rating.map(|r| {
+        r.average_formatted
+            .clone()
+            .unwrap_or_else(|| format!("{:.1}", r.average))
+    });
     let badge = t
         .age_restriction
         .as_ref()
@@ -121,16 +124,17 @@ pub fn title_card(t: &TitleShort) -> TitleCardData {
         .map(|a| a.label.clone())
         .unwrap_or_default();
     TitleCardData {
+        kind: kind.into(),
+        score: score.unwrap_or_default().into(),
         name: t.display_name().into(),
-        meta: [kind, rating.as_str()]
+        meta: [kind, rating_label.as_str()]
             .into_iter()
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join(" · ")
             .into(),
         badge: badge.into(),
-        cover: Image::default(),
-        has_cover: false,
+        ..Default::default()
     }
 }
 
