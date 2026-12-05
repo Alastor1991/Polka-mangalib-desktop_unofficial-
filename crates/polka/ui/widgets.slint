@@ -177,8 +177,9 @@ export component TabItem inherits Rectangle {
         font-family: Theme.tone ? Theme.font-display : Theme.font-text;
         font-size: Theme.tone ? 12px : 14px;
         font-weight: Theme.weight-label;
-        color: Theme.site && root.home-tab ? (root.selected ? Theme.text : Theme.dark ? #9A9A9A : Theme.text-dim)
-            : Theme.site ? (root.selected ? Theme.accent : Theme.text) : root.selected ? (root.quiet ? Theme.scheme.on-secondary-container : Theme.selected-fg) : root.quiet ? Theme.text-dim : Theme.text;
+        color: Theme.site ? (root.selected ? (root.home-tab ? Theme.text : Theme.accent)
+            : !Theme.dark ? #4B4E51 : root.home-tab ? #9A9A9A : Theme.text)
+            : root.selected ? (root.quiet ? Theme.scheme.on-secondary-container : Theme.selected-fg) : root.quiet ? Theme.text-dim : Theme.text;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -636,7 +637,7 @@ export component Field inherits HorizontalLayout {
     if Theme.site: Rectangle {
         height: 32px;
         min-width: 100px;
-        border-width: 1px; border-radius: 5px;
+        border-width: 1px; border-radius: Theme.radius-small;
         border-color: input.has-focus ? Theme.accent : Theme.field-border;
         background: root.fill;
         forward-focus: input;
@@ -646,7 +647,7 @@ export component Field inherits HorizontalLayout {
         }
         if root.text == "": Text {
             x: input.x; width: input.width;
-            text: root.placeholder-text; color: Theme.text-dim;
+            text: root.placeholder-text; color: Theme.field-placeholder;
             vertical-alignment: center; overflow: elide;
         }
         input := TextInput {
@@ -973,7 +974,7 @@ export component CardStrip inherits Rectangle {
         clicked => { root.shift(root.step); }
     }
     if root.overlay-arrows && strip.content-width + strip.content-x > strip.width: StripArrow {
-        x: parent.width - self.width - root.bleed - (Theme.site ? 0px : 8px); y: root.bleed + (Theme.card-cover-height - self.height) / 2;
+        x: parent.width - self.width - root.bleed - 8px; y: root.bleed + (Theme.card-cover-height - self.height) / 2;
         glyph: "›"; accessible-label: "Листать вправо";
         clicked => { root.shift(-root.step); }
     }
@@ -1022,7 +1023,8 @@ export component PaperPanel inherits Rectangle {
     out property <length> label-room: Theme.tone && root.label != "" ? 18px : 0px;
     if Theme.tone: Rectangle {
         x: 12px; y: 12px; width: root.width; height: root.height;
-        background: Theme.dark ? #000000 : Theme.ink;
+        // В ночной печати чёрная тень пропадала на тёмной бумаге: берём красную тушь.
+        background: Theme.dark ? Theme.red.transparentize(35%) : Theme.ink;
     }
     if Theme.tone: Rectangle {
         x: 6px; y: 6px; width: root.width; height: root.height;
