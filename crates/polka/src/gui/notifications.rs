@@ -7,7 +7,7 @@ use libsocial::Site;
 use libsocial::comments::Target;
 use libsocial::notifications::{Notification, NotificationEvent, NotificationTab, ReadFilter};
 use libsocial::rich::{Block, Doc, Inline, web_link};
-use libsocial::users::NotificationSettings;
+use libsocial::users::{NotificationSettings, UserImage};
 use polka_core::config::Config;
 use polka_core::inbox::{InboxEvent, NotificationList};
 use polka_core::paging::Section;
@@ -183,8 +183,9 @@ fn load(app: &mut App) {
         let start = v.rows.count();
         match v.list.apply(ticket, result) {
             Ok(_) => {
+                let now = libsocial::auth::now_secs();
                 for n in &v.list.items()[start..] {
-                    let (row, image) = display(n, v.list.is_unread(n) == Some(true));
+                    let (row, image) = display(n, v.list.is_unread(n) == Some(true), now);
                     v.rows.push(&mut app.images, row, image);
                 }
             }
@@ -194,15 +195,18 @@ fn load(app: &mut App) {
     });
 }
 
-fn display(n: &Notification, unread: bool) -> (RowData, Option<ImageReq>) {
+fn display(n: &Notification, unread: bool, now: u64) -> (RowData, Option<ImageReq>) {
     let site = n.site().unwrap_or(Site::MangaLib);
-    let image = [
-        ("/media/cover/thumbnail", 2),
-        ("/media/cover/default", 2),
-        ("/user/avatar/url", 1),
-    ]
-    .iter()
-    .find_map(|(path, shape)| Some((*shape, n.data.pointer(path)?.as_str()?)));
+    let cover = ["/media/cover/thumbnail", "/media/cover/default"]
+        .iter()
+        .find_map(|path| n.data.pointer(path)?.as_str().filter(|url| !url.is_empty()));
+    let image = cover.map(|url| (2, url.to_owned())).or_else(|| {
+        let avatar: UserImage = serde_json::from_value(n.data.pointer("/user/avatar")?.clone()).ok()?;
+        if avatar.is_placeholder() {
+            return None;
+        }
+        avatar.url.filter(|url| !url.is_empty()).map(|url| (1, url))
+    });
     let line = |doc: Doc| doc.plain_text().split_whitespace().collect::<Vec<_>>().join(" ");
     let text = line(n.text());
     let mut title = if text.is_empty() {
@@ -269,14 +273,14 @@ fn display(n: &Notification, unread: bool) -> (RowData, Option<ImageReq>) {
         meta: n
             .created_at
             .as_deref()
-            .map(|t| models::ago(t, libsocial::auth::now_secs()))
+            .map(|t| models::ago(t, now))
             .unwrap_or_default()
             .into(),
-        shape: image.map_or(0, |(shape, _)| shape),
+        shape: image.as_ref().map_or(0, |(shape, _)| *shape),
         unread,
         ..Default::default()
     };
-    (row, image.map(|(_, url)| ImageReq::Url { site, url: url.into() }))
+    (row, image.map(|(_, url)| ImageReq::Url { site, url }))
 }
 
 fn push(app: &App) {
@@ -742,11 +746,39 @@ mod tests {
             (3, "Уведомление", "", "Другое"),
         ] {
             let n = serde_json::from_value(fixture["data"][i].clone()).unwrap();
-            let (row, _) = display(&n, false);
+            let (row, image) = display(&n, false, 0);
+            assert_eq!(image.is_some(), i == 0);
+            assert_eq!(row.shape, if i == 0 { 2 } else { 0 });
             assert_eq!(
                 (row.title.as_str(), row.sub.as_str(), row.badge.as_str()),
                 (title, sub, badge)
             );
+        }
+    }
+
+    #[test]
+    fn notification_preserves_uploaded_avatar() {
+        let n = serde_json::from_value(json!({"id": 8, "type": "comment",
+            "data": {"user": {"avatar": {"filename": "portrait.png", "url": "https://example.org/portrait.png"}}}
+        }))
+        .unwrap();
+        let (row, image) = display(&n, true, 0);
+        assert_eq!(row.shape, 1);
+        assert!(matches!(image, Some(ImageReq::Url { url, .. }) if url == "https://example.org/portrait.png"));
+    }
+
+    #[test]
+    fn notification_time_changes_at_day_and_week_boundaries() {
+        let now = 8 * 86400;
+        for (created, expected) in [
+            (Some("1970-01-08T22:00:00Z"), "2 ч назад"),
+            (Some("1970-01-08T00:00:00Z"), "вчера"),
+            (Some("1970-01-02T00:00:01Z"), "6 дн. назад"),
+            (Some("1970-01-02T00:00:00Z"), "02.01.1970"),
+            (None, ""),
+        ] {
+            let n = serde_json::from_value(json!({"id": 1, "created_at": created})).unwrap();
+            assert_eq!(display(&n, false, now).0.meta, expected);
         }
     }
 
@@ -757,7 +789,7 @@ mod tests {
             "data": {"user": {"username": "Лена"}, "comment": {"comment": "<p>А где<br>продолжение?</p>"}}
         }))
         .unwrap();
-        let (row, _) = display(&n, true);
+        let (row, _) = display(&n, true, 0);
         assert_eq!(row.title, "Лена ответил вам");
         assert_eq!(row.sub, "А где продолжение?");
     }

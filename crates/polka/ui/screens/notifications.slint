@@ -1,6 +1,6 @@
 import { ComboBox, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Btn, BtnKind, Card, Chip, Cover, Dim, Heading, Icon, ListFooter, ListState, RowData, SectionTitle, StatusPane, TabBar, TabItem, TextTab } from "../widgets.slint";
+import { Btn, BtnKind, Chip, Cover, Dim, Halftone, Heading, Icon, ListFooter, ListState, PaperPanel, RowData, StatusPane, TabBar, TabItem, TextTab } from "../widgets.slint";
 import { ToggleLine } from "title_extras.slint";
 
 export global NotificationsState {
@@ -77,21 +77,53 @@ component PreferenceCheck inherits Rectangle {
     }
 }
 
-component TabChip inherits Chip {
-    in property <int> index;
-    text: index == 0 ? "Все виды" : NotificationsState.tabs[index]; badge: NotificationsState.counts[index];
-    selected: NotificationsState.tab == index;
-    clicked => { NotificationsState.choose(index, NotificationsState.unread-only); }
+component NotificationThumbnail inherits Rectangle {
+    in property <RowData> data;
+    width: Theme.button-height;
+    height: data.shape == 2 ? Theme.button-hero-height : self.width;
+    if root.data.shape == 2 && root.data.has-image: Cover {
+        width: parent.width; height: parent.height;
+        border-radius: Theme.radius-small;
+        source: root.data.image; loaded: true;
+    }
+    if root.data.shape != 2 || !root.data.has-image: Rectangle {
+        background: Theme.tone ? Theme.sheet : transparent;
+        border-width: Theme.tone ? Theme.stroke-thin : 0px;
+        border-color: Theme.stroke-color;
+        Rectangle {
+            width: parent.width - (Theme.tone ? Theme.gap : 0px);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.tonal-bg;
+            clip: true;
+            if root.data.has-image: Image {
+                width: parent.width; height: parent.height;
+                source: root.data.image; image-fit: cover;
+            }
+            if !root.data.has-image: Icon {
+                source: root.data.badge == "Глава" ? @image-url("../icons/book.svg")
+                    : root.data.badge == "Ответ" ? @image-url("../icons/reply.svg")
+                    : root.data.badge == "Комментарий" || root.data.badge == "Сообщение" ? @image-url("../icons/chat.svg")
+                    : root.data.badge == "Друзья" ? @image-url("../icons/user.svg")
+                    : root.data.badge == "Форум" ? @image-url("../icons/forum.svg")
+                    : root.data.badge == "Озвучка" ? @image-url("../icons/play.svg")
+                    : root.data.badge == "Карта" ? @image-url("../icons/cards.svg")
+                    : root.data.badge == "Команда" ? @image-url("../icons/collection.svg")
+                    : root.data.badge == "Подписка" ? @image-url("../icons/star.svg")
+                    : root.data.badge == "Модерация" || root.data.badge == "Администрация" ? @image-url("../icons/settings.svg")
+                    : @image-url("../icons/bell.svg");
+                tint: Theme.tonal-fg;
+            }
+        }
+    }
 }
 
 component NotificationRow inherits Rectangle {
     in property <RowData> data;
     callback open();
     callback reveal();
-    background: touch.has-hover ? Theme.surface-3 : Theme.surface-2;
-    border-radius: Theme.radius-small;
-    border-width: focus.has-focus ? Theme.stroke-thin : 0px;
-    border-color: Theme.accent;
+    min-height: max(thumb.height, copy.preferred-height) + 2 * Theme.gap;
+    vertical-stretch: 0;
     accessible-role: button;
     accessible-label: (data.unread ? "Непрочитано. " : "") + data.title + ". " + data.sub + ". " + data.badge + ". " + data.meta;
     accessible-action-default => { if !NotificationsState.marking { root.open(); } }
@@ -104,64 +136,62 @@ component NotificationRow inherits Rectangle {
             reject
         }
     }
-    HorizontalLayout {
-        padding: Theme.gap;
-        spacing: Theme.gap;
-        Rectangle {
-            width: 48px;
-            min-height: root.data.shape == 2 ? 68px : 40px;
-            if root.data.shape == 2: Cover {
-                width: parent.width;
-                height: 68px;
-                border-radius: Theme.radius-small;
-                source: root.data.image;
-                loaded: root.data.has-image;
-                background: Theme.surface-3;
-            }
-            if root.data.shape == 1: Rectangle {
-                width: 40px; height: self.width;
-                border-radius: Theme.radius-small;
-                background: Theme.surface-3;
-                clip: true;
-                if root.data.has-image: Image {
-                    source: root.data.image;
-                    image-fit: cover;
-                    width: parent.width; height: parent.height;
-                }
-            }
+    Rectangle {
+        private property <bool> raised: !Theme.tone && touch.has-hover;
+        width: root.width; height: root.height;
+        y: raised ? -Theme.gap / 4 : 0px;
+        animate y { duration: 120ms; }
+        background: Theme.tone ? Theme.panel
+            : root.data.unread && !Theme.site
+                ? Theme.accent-soft.mix(Theme.accent, 0.6).mix(Theme.surface-2, 0.28)
+                : Theme.surface-2;
+        border-radius: Theme.radius-small;
+        border-width: Theme.tone || focus.has-focus ? Theme.stroke-thin : 0px;
+        border-color: focus.has-focus ? Theme.accent : Theme.stroke-color;
+        drop-shadow-offset-y: Theme.tone ? 0px : raised ? Theme.gap / 2 : Theme.gap / 4;
+        drop-shadow-blur: Theme.tone ? 0px : raised ? Theme.gap : Theme.gap / 2;
+        drop-shadow-color: Theme.elevation;
+        if Theme.tone && root.data.unread: Halftone {
+            x: Theme.stroke-thin; y: Theme.stroke-thin;
+            width: Theme.gap / 2;
+            height: parent.height - 2 * self.y;
+            fine: true;
+            density: Theme.halftone-shadow-density;
         }
-        VerticalLayout {
-            horizontal-stretch: 1;
+        marker := Rectangle {
+            x: Theme.site ? Theme.stroke-thin : Theme.pad;
+            width: Theme.site ? Theme.gap / 4 : Theme.gap / 2;
+            height: Theme.site ? parent.height - Theme.gap : self.width;
+            border-radius: Theme.badge-radius;
+            background: !root.data.unread ? transparent : Theme.site ? Theme.accent : Theme.badge-bg;
+        }
+        thumb := NotificationThumbnail {
+            x: Theme.site ? Theme.pad : marker.x + marker.width + Theme.gap / 2;
+            data: root.data;
+        }
+        copy := VerticalLayout {
+            x: thumb.x + thumb.width + Theme.gap;
+            width: parent.width - self.x - Theme.pad;
             alignment: center;
             spacing: Theme.gap / 4;
             HorizontalLayout {
-                spacing: Theme.gap / 2;
-                Text {
-                    text: root.data.title;
-                    font-size: Theme.font-body;
-                    font-weight: 700;
-                    color: Theme.text;
-                    overflow: elide;
-                }
-                if root.data.unread: Rectangle {
-                    width: Theme.gap / 2; height: self.width;
-                    border-radius: Theme.radius-small;
-                    background: Theme.accent;
-                }
-                Rectangle { horizontal-stretch: 1; }
+                alignment: start;
+                spacing: Theme.gap;
+                Dim { text: root.data.badge; font-family: Theme.font-mono; }
+                Dim { text: root.data.meta; font-family: Theme.font-mono; }
+            }
+            Text {
+                text: root.data.title;
+                font-size: Theme.font-large;
+                font-weight: root.data.unread ? 700 : 500;
+                color: Theme.text;
+                wrap: word-wrap;
             }
             if root.data.sub != "": Text {
                 text: root.data.sub;
                 font-size: Theme.font-body;
                 color: Theme.text-dim;
-                overflow: elide;
-            }
-            Text {
-                text: root.data.badge + (root.data.meta == "" ? "" : " · " + root.data.meta);
-                font-family: Theme.font-mono;
-                font-size: Theme.font-small;
-                color: Theme.text-dim;
-                overflow: elide;
+                wrap: word-wrap;
             }
         }
     }
@@ -178,16 +208,23 @@ component NotificationList inherits Flickable {
     content-height: rows.preferred-height;
     preferred-height: self.content-height;
     min-height: 0px;
-    changed content-y => {
-        if self.state.has-more && !self.state.loading && self.state.error == ""
-            && -self.content-y + self.height > self.content-height - 200px {
-            NotificationsState.more();
-        }
+    // Если первая страница поместилась целиком, колесо не сдвинет список.
+    private property <bool> near-end: state.has-more && !state.loading && state.error == ""
+        && -self.content-y + self.height >= self.content-height - Theme.button-hero-height;
+    Timer {
+        running: root.near-end;
+        interval: 0ms;
+        triggered => { NotificationsState.more(); }
     }
     rows := VerticalLayout {
         width: root.width;
         alignment: start;
-        spacing: Theme.gap / 2;
+        padding-left: Theme.pad;
+        padding-right: Theme.pad;
+        padding-top: Theme.gap;
+        // Место для тени последней строки внутри области прокрутки.
+        padding-bottom: Theme.tone ? 0px : Theme.gap / 2;
+        spacing: Theme.gap;
         for row[i] in NotificationsState.rows: item := NotificationRow {
             data: row;
             open => { NotificationsState.open(i); }
@@ -198,24 +235,22 @@ component NotificationList inherits Flickable {
                 }
             }
         }
-        ListFooter {
+        if root.state.loading || root.state.error != "" || root.state.empty: ListFooter {
             state: root.state;
-            more => { NotificationsState.more(); }
             retry => { NotificationsState.more(); }
         }
     }
 }
 
 export component NotificationsScreen inherits VerticalLayout {
-    property <bool> narrow: self.width < Theme.card-width * 5;
-    alignment: start;
+    alignment: NotificationsState.preferences ? stretch : start;
     padding: Theme.pad;
+    padding-right: Theme.pad + (Theme.tone ? Theme.gap : 0px);
+    padding-bottom: self.padding-right;
     spacing: Theme.gap;
     HorizontalLayout {
-        spacing: Theme.gap;
-        if !root.narrow: SectionTitle { text: "Уведомления"; }
-        if root.narrow: Heading { text: "Уведомления"; }
-        Rectangle { horizontal-stretch: 1; }
+        vertical-stretch: 0;
+        alignment: start;
         TabBar {
             TabItem {
                 text: "Лента"; selected: !NotificationsState.preferences;
@@ -228,47 +263,61 @@ export component NotificationsScreen inherits VerticalLayout {
         }
     }
 
-    if !NotificationsState.preferences: Card {
-        background: Theme.surface;
-        max-height: feed.preferred-height;
-        vertical-stretch: 1;
-        feed := VerticalLayout {
-            padding: Theme.pad;
+    if !NotificationsState.preferences: FlexboxLayout {
+        flex-direction: row;
+        spacing: Theme.gap / 2;
+        alignment: stretch;
+        cross-axis-alignment: center;
+        for name[i] in NotificationsState.tabs: Chip {
+            text: i == 0 ? "Все виды" : name;
+            badge: NotificationsState.counts[i];
+            accessible-label: self.text + (self.badge == "" ? "" : ", непрочитанных: " + self.badge);
+            selected: NotificationsState.tab == i;
+            clicked => { NotificationsState.choose(i, NotificationsState.unread-only); }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: end;
+            cross-axis-alignment: center;
             spacing: Theme.gap;
             HorizontalLayout {
-                alignment: start;
                 spacing: Theme.gap / 2;
-                for i in [0, 1, 2, 3]: TabChip { index: i; }
-                if !root.narrow: TabChip { index: 4; }
-                if !root.narrow: TabChip { index: 5; }
-                if !root.narrow: TabChip { index: 6; }
-            }
-            if root.narrow: HorizontalLayout {
-                spacing: Theme.gap / 2;
-                alignment: start;
-                for i in [4, 5, 6]: TabChip { index: i; }
-            }
-            HorizontalLayout {
-                spacing: Theme.gap;
-                TextTab {
-                    text: "Все"; selected: !NotificationsState.unread-only;
-                    clicked => { NotificationsState.choose(NotificationsState.tab, false); }
-                }
-                TextTab {
-                    text: "Непрочитанные"; selected: NotificationsState.unread-only;
-                    clicked => { NotificationsState.choose(NotificationsState.tab, true); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                Btn {
-                    text: "Прочитать все"; compact: true;
-                    enabled: !NotificationsState.marking && (NotificationsState.counts[NotificationsState.tab] != "" || NotificationsState.has-unread-rows);
-                    clicked => { NotificationsState.mark-all(); }
+                for label[i] in ["Все", "Непрочитанные"]: TextTab {
+                    text: label;
+                    selected: NotificationsState.unread-only == (i == 1);
+                    clicked => { NotificationsState.choose(NotificationsState.tab, i == 1); }
                 }
             }
-            NotificationList { vertical-stretch: 1; }
+            Btn {
+                text: "Прочитать все"; compact: true;
+                enabled: !NotificationsState.marking && (NotificationsState.counts[NotificationsState.tab] != "" || NotificationsState.has-unread-rows);
+                clicked => { NotificationsState.mark-all(); }
+            }
         }
     }
-    if NotificationsState.preferences: Card {
+    if !NotificationsState.preferences: Rectangle {
+        private property <length> top-room: Theme.tone ? Theme.pad : 0px;
+        vertical-stretch: 1;
+        preferred-height: top-room + list.y + list.preferred-height + Theme.pad;
+        max-height: self.preferred-height;
+        panel := PaperPanel {
+            y: parent.top-room;
+            height: parent.height - self.y;
+            label: "Уведомления";
+            heading := Heading {
+                visible: !Theme.tone;
+                x: Theme.pad; y: Theme.pad;
+                height: self.min-height;
+                text: panel.label;
+            }
+            list := NotificationList {
+                y: Theme.tone ? panel.label-room : heading.y + heading.height;
+                width: parent.width;
+                height: max(0px, parent.height - self.y - Theme.pad);
+            }
+        }
+    }
+    if NotificationsState.preferences: PaperPanel {
         vertical-stretch: 1;
         ScrollView {
             horizontal-scrollbar-policy: always-off;

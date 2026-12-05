@@ -3,6 +3,7 @@
 python3 mock_api.py PORT FIXTURES_DIR
 """
 import http.server, json, re, sys, os, struct, zlib, random
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit, parse_qsl
 
 PORT = int(sys.argv[1])
@@ -62,6 +63,9 @@ def relations():
 def notification_data():
     rows = [n for n in json.loads(load("account_notifications.json"))["data"] if "id" in n]
     counts = json.loads(load("account_notification_count.json"))["data"]["unread"].copy()
+    now = datetime.now(timezone.utc)
+    for row, age in zip(rows, (2, 26, 72, 216)):
+        row["created_at"] = (now - timedelta(hours=age)).strftime("%Y-%m-%dT%H:%M:%SZ")
     for row in rows:
         tab = row["category"]
         row["is_read"] = counts[tab] == 0
