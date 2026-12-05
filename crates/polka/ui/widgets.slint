@@ -995,7 +995,9 @@ export component TextTab inherits Rectangle {
     label := Text {
         text: Theme.tone ? root.text.to-uppercase() : root.text;
         font-family: Theme.tone ? Theme.font-mono : Theme.font-text;
-        font-size: Theme.tone ? 12px : Theme.font-body;
+        // В «Скринтоне» капс моноширинным: 14 px, иначе рядом с чипами он теряется.
+        font-size: Theme.tone ? 14px : Theme.font-body;
+        letter-spacing: Theme.tone ? 0.5px : 0px;
         font-weight: Theme.site ? 400 : root.selected ? 700 : 500;
         color: Theme.site ? (root.selected ? Theme.accent : Theme.text) : root.selected ? Theme.text : touch.has-hover ? Theme.text-dim : Theme.text-faint;
         horizontal-alignment: center;
