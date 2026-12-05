@@ -15,8 +15,8 @@ MangaLib почти пиксель в пиксель, чтобы привыкш�
 Снимки сайта 1280×840 лежат вне репозитория (там обложки и логотип сайта,
 в git их класть нельзя), смотрите их как картинки:
 
-- тёмная схема: `/tmp/claude-1000/-home-uwu---------polka/865a53a6-42f5-4381-ba33-d0079fc4ffaf/scratchpad/site-ref2/dark-home.png`, `dark-catalog.png`, `dark-news.png` и `*-full.png` (вся страница);
-- светлая схема: `.../scratchpad/site-ref6/light-home.png`, `light-catalog.png`, `light-news.png` и `*-full.png`.
+- тёмная схема: `~/.cache/polka-site-ref/dark-home.png`, `dark-catalog.png`, `dark-news.png` и `*-full.png` (вся страница);
+- светлая схема: `~/.cache/polka-site-ref/light-home.png`, `light-catalog.png`, `light-news.png` и `*-full.png`.
 
 Страницу тайтла сайт гостю закрывает предупреждением 18+, поэтому её размеры
 сняты из разметки (ниже).
@@ -138,6 +138,10 @@ CSS-переменные сайта, светлая / тёмная схема:
 7. `POLKA_DEV_LOOK=site` для снимков, запись в `tools/mock-api/README.md`.
 
 ## Как проверить
+
+Сборки и снимки запускайте с пониженным приоритетом и не больше чем в 4
+потока: `nice -n 19 env CARGO_BUILD_JOBS=4 cargo …`, `nice -n 19
+tools/mock-api/shot.sh …`. Тяжёлые команды по одной: машина общая.
 
 ```sh
 cargo fmt --all
