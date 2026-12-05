@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Btn, Chip, TextTab, StripArrow, PaperPanel, SectionTitle, TabBar, TabItem, Card, Halftone, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
+import { Btn, Icon, Chip, TextTab, StripArrow, PaperPanel, SectionTitle, TabBar, TabItem, Card, Halftone, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export enum HomeTab { overview, latest, own, top, news }
@@ -46,14 +46,18 @@ component BlockHead inherits Rectangle {
     callback open(int);
     property <bool> arrows: root.cards.length > 0 && (strip.can-prev || strip.can-next);
     VerticalLayout {
-        spacing: Theme.gap - 4px;
+        spacing: Theme.site ? (root.cards.length > 0 ? 16px : 0px) : Theme.gap - 4px;
         if !Theme.tone && root.heading != "": HorizontalLayout {
-            padding-left: root.inset + 4px;
+            padding-left: root.inset + (Theme.site ? 0px : 4px);
             padding-right: root.inset;
-            spacing: Theme.gap;
-            Heading { text: root.heading; }
+            spacing: Theme.site ? 6px : Theme.gap;
+            Heading { text: root.heading; horizontal-stretch: 0; }
+            if Theme.site: VerticalLayout {
+                width: 18px; alignment: center;
+                Icon { source: @image-url("../icons/forward.svg"); width: 18px; height: 18px; }
+            }
             Rectangle { horizontal-stretch: 1; }
-            if root.arrows: arrow-row := HorizontalLayout {
+            if root.arrows && !Theme.site: arrow-row := HorizontalLayout {
                 spacing: 10px;
                 alignment: end;
                 // Недоступная стрелка не рисуется: выключенная кнопка выглядела сломанной.
@@ -68,14 +72,14 @@ component BlockHead inherits Rectangle {
             }
         }
         if root.group != "": HorizontalLayout {
-            padding-left: root.inset + 4px;
+            padding-left: root.inset + (Theme.site ? 0px : 4px);
             Dim { text: root.group; }
         }
         strip := CardStrip {
             visible: root.cards.length > 0;
             height: root.cards.length > 0 ? Theme.card-height + 2 * self.bleed : 0px;
             items: root.cards;
-            overlay-arrows: false;
+            overlay-arrows: Theme.site;
             open(i) => { root.open(i); }
         }
     }
@@ -103,27 +107,27 @@ component Overview inherits ScrollView {
     content-height: body.preferred-height;
     // Запас карусели под тени: заголовки и списки сдвинуты на него же, чтобы
     // всё стояло на одной вертикали с первой обложкой.
-    property <length> inset: 16px;
+    property <length> inset: Theme.site ? 0px : 16px;
     body := VerticalLayout {
         width: root.visible-width;
-        padding-left: Theme.pad;
+        padding-left: Theme.site ? 0px : Theme.pad;
         // В «Скринтоне» справа место под сдвинутые листы стопки.
-        padding-right: Theme.pad + (Theme.tone ? 14px : 6px);
-        padding-top: 24px;
+        padding-right: Theme.site ? 0px : Theme.pad + (Theme.tone ? 14px : 6px);
+        padding-top: Theme.site ? 0px : 24px;
         padding-bottom: Theme.pad;
         alignment: start;
-        spacing: Theme.tone ? 44px : 28px;
+        spacing: Theme.site ? 16px : Theme.tone ? 44px : 28px;
         // Каждый блок лежит в своей панели. В «Экспрессиве» это тональный
         // контейнер с асимметричным скруглением, в «Скринтоне» панель манги:
         // рамка тушью и жёсткая тень. Окно, лист, панель и обложки дают слои.
         for block[b] in HomeState.blocks: panel := PaperPanel {
           label: block.heading;
           VerticalLayout {
-            padding-top: 20px + panel.label-room;
-            padding-bottom: 12px;
-            padding-left: 8px;
-            padding-right: 8px;
-            spacing: Theme.gap - 4px;
+            padding-top: Theme.site ? 16px : 20px + panel.label-room;
+            padding-bottom: Theme.site ? 16px : 12px;
+            padding-left: Theme.site ? 16px : 8px;
+            padding-right: Theme.site ? 16px : 8px;
+            spacing: Theme.site ? 16px : Theme.gap - 4px;
             BlockHead {
                 inset: root.inset;
                 heading: block.heading;
@@ -137,7 +141,7 @@ component Overview inherits ScrollView {
                 padding-right: root.inset;
                 Card {
                     VerticalLayout {
-                        padding: Theme.tone ? Theme.stroke : 12px;
+                        padding: Theme.site ? 0px : Theme.tone ? Theme.stroke : 12px;
                         spacing: Theme.tone ? 0px : 6px;
                         for item[i] in block.rows: RowItem {
                             data: item;
@@ -188,54 +192,67 @@ component SitePicker inherits HorizontalLayout {
 export component HomeScreen inherits VerticalLayout {
     property <bool> narrow: self.width < 1040px;
     spacing: Theme.gap;
-    VerticalLayout {
-        padding-left: Theme.pad;
-        padding-right: Theme.pad;
-        padding-top: Theme.pad;
-        spacing: Theme.gap;
-        if root.narrow: SitePicker {}
-        HorizontalLayout {
-            spacing: 16px;
-            TabBar {
-                Tab { text: "Главная"; value: HomeTab.overview; }
-                Tab { text: "Обновления"; value: HomeTab.latest; }
-                if HomeState.logged-in: Tab { text: "Мои обновления"; value: HomeTab.own; }
-                Tab { text: "Топ"; value: HomeTab.top; }
-                Tab { text: "Новости"; value: HomeTab.news; }
+    Rectangle {
+        background: Theme.site ? Theme.panel : transparent;
+        border-radius: Theme.radius;
+        VerticalLayout {
+            padding-left: Theme.pad;
+            padding-right: Theme.pad;
+            padding-top: Theme.pad;
+            padding-bottom: Theme.site ? Theme.pad : 0px;
+            spacing: Theme.gap;
+            if root.narrow: SitePicker {}
+            HorizontalLayout {
+                spacing: 16px;
+                TabBar {
+                    Tab { text: "Главная"; value: HomeTab.overview; }
+                    Tab { text: "Обновления"; value: HomeTab.latest; }
+                    if HomeState.logged-in: Tab { text: "Мои обновления"; value: HomeTab.own; }
+                    Tab { text: "Топ"; value: HomeTab.top; }
+                    Tab { text: "Новости"; value: HomeTab.news; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.narrow: VerticalLayout { alignment: center; SitePicker {} }
             }
-            Rectangle { horizontal-stretch: 1; }
-            if !root.narrow: VerticalLayout { alignment: center; SitePicker {} }
-        }
-        if HomeState.tab == HomeTab.top: HorizontalLayout {
-            alignment: start;
-            spacing: 8px;
-            for period[i] in ["День", "Неделя", "Месяц"]: Chip {
-                text: period; selected: i == HomeState.time;
-                clicked => { HomeState.time-chosen(i); }
+            if HomeState.tab == HomeTab.top: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                for period[i] in ["День", "Неделя", "Месяц"]: Chip {
+                    text: period; selected: i == HomeState.time;
+                    clicked => { HomeState.time-chosen(i); }
+                }
             }
-        }
-        if HomeState.tab == HomeTab.top: HorizontalLayout {
-            alignment: start;
-            spacing: 8px;
-            for name[i] in HomeState.groups: Chip {
-                text: name; selected: i == HomeState.group;
-                clicked => { HomeState.group-chosen(i); }
+            if HomeState.tab == HomeTab.top: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                for name[i] in HomeState.groups: Chip {
+                    text: name; selected: i == HomeState.group;
+                    clicked => { HomeState.group-chosen(i); }
+                }
             }
         }
     }
     if HomeState.tab == HomeTab.overview: Overview { vertical-stretch: 1; }
-    if HomeState.tab == HomeTab.top: CardGrid {
+    if HomeState.tab != HomeTab.overview: Rectangle {
         vertical-stretch: 1;
-        items: HomeState.cards; state: HomeState.state;
-        open(i) => { HomeState.open(i); }
-        more => { HomeState.more(); }
-        retry => { HomeState.more(); }
-    }
-    if HomeState.tab != HomeTab.overview && HomeState.tab != HomeTab.top: RowList {
-        vertical-stretch: 1;
-        items: HomeState.rows; state: HomeState.state;
-        open(i) => { HomeState.open(i); }
-        more => { HomeState.more(); }
-        retry => { HomeState.more(); }
+        background: Theme.site ? Theme.panel : transparent;
+        border-radius: Theme.radius;
+        if HomeState.tab == HomeTab.top: CardGrid {
+            vertical-stretch: 1;
+            items: HomeState.cards; state: HomeState.state;
+            open(i) => { HomeState.open(i); }
+            more => { HomeState.more(); }
+            retry => { HomeState.more(); }
+        }
+        if HomeState.tab != HomeTab.top: RowList {
+            x: Theme.site ? Theme.pad : 0px;
+            y: self.x;
+            width: parent.width - 2 * self.x;
+            height: parent.height - self.y;
+            items: HomeState.rows; state: HomeState.state;
+            open(i) => { HomeState.open(i); }
+            more => { HomeState.more(); }
+            retry => { HomeState.more(); }
+        }
     }
 }

@@ -111,6 +111,7 @@ pub struct App {
     pub ui: AppWindow,
     pub images: Images,
     pub me: Option<Me>,
+    avatar_key: Option<String>,
     theme_seed: Rgb,
     navigation: Navigation,
     /// Раздел боковой панели, из которого открыли страницу.
@@ -212,6 +213,7 @@ pub fn run(core: Core) -> anyhow::Result<()> {
         doc: None,
         images,
         me: None,
+        avatar_key: None,
         section: Screen::Home,
         navigation: Navigation::default(),
         toast_id: 0,
@@ -512,6 +514,7 @@ impl App {
         self.ui.global::<Nav>().set_user(label.into());
         let changed = self.me.as_ref().map(|m| m.id) != self.core.user_id;
         self.me = me;
+        self.refresh_avatar();
         if changed {
             notifications::account_changed(self);
             home::account_changed(self);
@@ -584,12 +587,34 @@ impl App {
         title::refresh_local(self);
     }
 
+    fn refresh_avatar(&mut self) {
+        let request = self
+            .me
+            .as_ref()
+            .filter(|_| self.ui.global::<Theme>().get_look() == Look::Site)
+            .and_then(|me| me.avatar.as_ref())
+            .and_then(|value| serde_json::from_value::<libsocial::search::Avatar>(value.clone()).ok())
+            .filter(|avatar| !avatar.is_placeholder() && !avatar.url.is_empty())
+            .map(|avatar| images::ImageReq::Url {
+                site: Site::MangaLib,
+                url: avatar.url,
+            });
+        self.avatar_key = request.as_ref().map(images::ImageReq::key);
+        let avatar = request
+            .and_then(|req| self.images.request(&req))
+            .map(|picture| picture.image());
+        self.ui.global::<Nav>().set_avatar(avatar.unwrap_or_default());
+    }
+
     /// Картинка загрузилась: каждый экран сам решает, нужна ли она ему.
     pub fn image_ready(&mut self, key: &str) {
         let Some(image) = self.images.get(key).map(|p| p.image()) else {
             return;
         };
         notifications::image_ready(self, key, &image);
+        if self.avatar_key.as_deref() == Some(key) {
+            self.ui.global::<Nav>().set_avatar(image.clone());
+        }
         home::image_ready(self, key, &image);
         catalog::image_ready(self, key, &image);
         search::image_ready(self, key, &image);

@@ -2,7 +2,7 @@
 import { Nav } from "../nav.slint";
 import { ComboBox, ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Btn, BtnKind, Chip, Cover, IconBtn, Heading, Dim, Divider, StatusPane } from "../widgets.slint";
+import { Btn, BtnKind, Chip, TabBar, TabItem, Card, Cover, IconBtn, Heading, Dim, Divider, StatusPane } from "../widgets.slint";
 import { ExtrasState, ExtrasPane, ReviewForm, CoverViewer } from "title_extras.slint";
 
 export struct ItemRow {
@@ -17,15 +17,20 @@ export struct ItemRow {
     downloaded: bool,
 }
 
+export struct TitleFact { label: string, value: string }
+
 export global TitleState {
     in property <bool> loaded;
     in property <string> error;
     in property <string> name;
     in property <string> alt-name;
     in property <string> facts;
+    in property <[TitleFact]> fact-rows;
     in property <string> genres;
     in property <string> summary;
     in property <image> cover;
+    in property <image> banner;
+    in property <int> plans-index: -1;
     in property <bool> has-cover;
     in property <bool> offline;
     in property <string> busy;
@@ -131,6 +136,186 @@ component ItemLine inherits Rectangle {
     }
 }
 
+component TitleActions inherits VerticalLayout {
+    spacing: Theme.site ? 8px : 12px;
+    if TitleState.offline: Text {
+        text: "Нет связи: показано скачанное";
+        color: Theme.danger;
+        wrap: word-wrap;
+    }
+    if TitleState.resume-label != "": Btn {
+        text: TitleState.resume-label;
+        kind: BtnKind.primary;
+        clicked => { TitleState.resume(); }
+    }
+    if TitleState.resume-label == "" && !TitleState.is-anime: Btn {
+        text: Theme.site ? "Начать читать" : "Читать с начала";
+        kind: BtnKind.primary;
+        clicked => { TitleState.read-first(); }
+    }
+    if TitleState.use-folders && (!Theme.site || TitleState.plans-index < 0): ComboBox {
+        model: TitleState.folders;
+        current-index <=> TitleState.folder;
+        selected => { TitleState.folder-chosen(self.current-index); }
+    }
+    if Theme.site && TitleState.use-folders && TitleState.plans-index >= 0: HorizontalLayout {
+        Btn {
+            text: "Добавить в планы"; horizontal-stretch: 1;
+            border-top-right-radius: 0px; border-bottom-right-radius: 0px;
+            clicked => { TitleState.folder-chosen(TitleState.plans-index); }
+        }
+        Btn {
+            width: 32px; compact: true;
+            icon: @image-url("../icons/chevron-down.svg");
+            accessible-label: "Выбрать папку";
+            border-top-left-radius: 0px; border-bottom-left-radius: 0px;
+            clicked => { folders.show(); }
+            folders := PopupWindow {
+                y: parent.height;
+                Rectangle { background: Theme.panel; }
+                VerticalLayout {
+                    padding: 4px;
+                    for folder[i] in TitleState.folders: VerticalLayout {
+                        if i > 0: Btn {
+                            text: folder;
+                            clicked => { folders.close(); TitleState.folder-chosen(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !TitleState.use-folders: Btn {
+        text: TitleState.in-library ? "✓ В библиотеке" : "+ В библиотеку";
+        clicked => { TitleState.toggle-library(); }
+    }
+    HorizontalLayout {
+        spacing: Theme.site ? 4px : 8px;
+        if !TitleState.is-anime: Btn { text: "Скачать все"; compact: Theme.site; horizontal-stretch: 1; clicked => { TitleState.download-all(); } }
+        if !TitleState.is-anime: Btn {
+            text: TitleState.is-ranobe ? "EPUB" : "CBZ"; compact: Theme.site;
+            horizontal-stretch: 1;
+            clicked => { TitleState.export(); }
+        }
+        Btn { text: "На сайте"; compact: Theme.site; horizontal-stretch: 1; clicked => { TitleState.open-site(); } }
+    }
+    if !TitleState.offline && !Theme.site: Btn { text: "Комментарии"; clicked => { TitleState.comments(); } }
+    if TitleState.busy != "": Dim { text: TitleState.busy; }
+}
+
+component TitleContent inherits VerticalLayout {
+    padding: Theme.pad;
+    padding-bottom: 0;
+    spacing: 10px;
+    if ExtrasState.tabs.length > 1 && !Theme.site: HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for label[i] in ExtrasState.tabs: Chip {
+            text: label;
+            selected: i == ExtrasState.tab;
+            clicked => { ExtrasState.tab-chosen(i); }
+        }
+    }
+    if ExtrasState.tabs.length > 1 && Theme.site: Flickable {
+        height: 44px;
+        content-height: self.height;
+        content-width: max(self.width, tabs.preferred-width);
+        TabBar {
+            tabs := HorizontalLayout {
+                spacing: 24px;
+                alignment: start;
+                for label[i] in ExtrasState.tabs: TabItem {
+                    text: label; selected: i == ExtrasState.tab;
+                    clicked => { ExtrasState.tab-chosen(i); }
+                }
+                if !TitleState.offline: TabItem { text: "Комментарии"; clicked => { TitleState.comments(); } }
+            }
+        }
+    }
+    if ExtrasState.tab > 0: ExtrasPane { vertical-stretch: 1; }
+    if ExtrasState.tab == 0: HorizontalLayout {
+        spacing: 10px;
+        if !Theme.site: Heading { text: TitleState.count-label; vertical-alignment: center; }
+        if Theme.site: Text {
+            text: TitleState.count-label; color: Theme.text;
+            font-size: Theme.font-large; font-weight: 600; vertical-alignment: center;
+        }
+        Btn {
+            text: TitleState.newest-first ? "Сначала новые" : "Сначала первые";
+            kind: BtnKind.ghost;
+            clicked => { TitleState.toggle-order(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if TitleState.variants.length > 0: Text {
+            text: TitleState.variant-label;
+            color: Theme.text-dim;
+            vertical-alignment: center;
+        }
+        if TitleState.variants.length > 0: ComboBox {
+            model: TitleState.variants;
+            current-index <=> TitleState.variant;
+            selected => { TitleState.variant-chosen(self.current-index); }
+            min-width: 220px;
+        }
+    }
+    if ExtrasState.tab == 0: ListView {
+        vertical-stretch: 1;
+        for row[i] in TitleState.rows: ItemLine {
+            item: row;
+            anime: TitleState.is-anime;
+            read => { TitleState.read(i); }
+            mark(done) => { TitleState.mark(i, done); }
+            download => { TitleState.download(i); }
+            remove => { TitleState.remove(i); }
+            kodik => { TitleState.kodik(i); }
+        }
+    }
+}
+
+component SiteTitle inherits ScrollView {
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    content-height: max(250px + sidebar.preferred-height, 376px + root.height);
+    Rectangle {
+        y: 0px; width: root.visible-width; height: 360px;
+        border-radius: Theme.radius; clip: true;
+        background: Theme.surface-3;
+        if TitleState.banner.width > 0: Image {
+            source: TitleState.banner; width: parent.width; height: parent.height; image-fit: cover;
+        }
+        Rectangle { background: @linear-gradient(180deg, #00000018, #000000CC); }
+        Btn { x: 16px; y: 16px; width: self.min-width; height: 32px; text: "Назад"; icon: @image-url("../icons/back.svg"); clicked => { Nav.back(); } }
+        VerticalLayout {
+            x: 290px; width: parent.width - self.x - 16px;
+            padding-bottom: 16px; alignment: end;
+            Text { text: TitleState.name; color: white; font-size: 24px; font-weight: 600; wrap: word-wrap; }
+            if TitleState.alt-name != "": Text { text: TitleState.alt-name; color: white; font-size: 18px; wrap: word-wrap; }
+        }
+    }
+    sidebar := VerticalLayout {
+        x: 0px; y: 250px; width: 260px; height: self.preferred-height; spacing: 8px;
+        Cover { height: 364px; border-radius: 8px; source: TitleState.cover; loaded: TitleState.has-cover; placeholder: TitleState.name; }
+        TitleActions {}
+        Card {
+            VerticalLayout {
+                padding: 8px; spacing: 4px;
+                for fact in TitleState.fact-rows: VerticalLayout {
+                    Dim { text: fact.label; }
+                    Text { text: fact.value; color: Theme.text; wrap: word-wrap; }
+                }
+                if TitleState.genres != "": Dim { text: "Жанры"; }
+                if TitleState.genres != "": Text { text: TitleState.genres; color: Theme.text; wrap: word-wrap; }
+                if TitleState.summary != "": Dim { text: "Описание"; }
+                if TitleState.summary != "": Text { text: TitleState.summary; color: Theme.text; wrap: word-wrap; }
+            }
+        }
+    }
+    Card {
+        x: 290px; y: 376px; width: root.visible-width - self.x; height: root.height;
+        TitleContent {}
+    }
+}
+
 export component TitleScreen inherits Rectangle {
     if !TitleState.loaded: VerticalLayout {
         HorizontalLayout {
@@ -145,7 +330,8 @@ export component TitleScreen inherits Rectangle {
             retry => { TitleState.retry(); }
         }
     }
-    if TitleState.loaded: HorizontalLayout {
+    if TitleState.loaded && Theme.site: SiteTitle {}
+    if TitleState.loaded && !Theme.site: HorizontalLayout {
         ScrollView {
             width: min(380px, root.width * 0.42);
             VerticalLayout {
@@ -176,42 +362,7 @@ export component TitleScreen inherits Rectangle {
                 if TitleState.alt-name != "": Dim { text: TitleState.alt-name; font-size: Theme.font-body; }
                 Text { text: TitleState.facts; color: Theme.text; wrap: word-wrap; }
                 if TitleState.genres != "": Dim { text: TitleState.genres; }
-                if TitleState.offline: Text {
-                    text: "Нет связи: показано скачанное";
-                    color: Theme.danger;
-                    wrap: word-wrap;
-                }
-                if TitleState.resume-label != "": Btn {
-                    text: TitleState.resume-label;
-                    kind: BtnKind.primary;
-                    clicked => { TitleState.resume(); }
-                }
-                if TitleState.resume-label == "" && !TitleState.is-anime: Btn {
-                    text: "Читать с начала";
-                    kind: BtnKind.primary;
-                    clicked => { TitleState.read-first(); }
-                }
-                if TitleState.use-folders: ComboBox {
-                    model: TitleState.folders;
-                    current-index <=> TitleState.folder;
-                    selected => { TitleState.folder-chosen(self.current-index); }
-                }
-                if !TitleState.use-folders: Btn {
-                    text: TitleState.in-library ? "✓ В библиотеке" : "+ В библиотеку";
-                    clicked => { TitleState.toggle-library(); }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    if !TitleState.is-anime: Btn { text: "Скачать все"; horizontal-stretch: 1; clicked => { TitleState.download-all(); } }
-                    if !TitleState.is-anime: Btn {
-                        text: TitleState.is-ranobe ? "EPUB" : "CBZ";
-                        horizontal-stretch: 1;
-                        clicked => { TitleState.export(); }
-                    }
-                    Btn { text: "На сайте"; horizontal-stretch: 1; clicked => { TitleState.open-site(); } }
-                }
-                if !TitleState.offline: Btn { text: "Комментарии"; clicked => { TitleState.comments(); } }
-                if TitleState.busy != "": Dim { text: TitleState.busy; }
+                TitleActions {}
                 Divider {}
                 Text {
                     text: TitleState.summary;
@@ -222,54 +373,7 @@ export component TitleScreen inherits Rectangle {
             }
         }
         Rectangle { width: 1px; background: Theme.border; }
-        VerticalLayout {
-            padding: Theme.pad;
-            padding-bottom: 0;
-            spacing: 10px;
-            if ExtrasState.tabs.length > 1: HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                for label[i] in ExtrasState.tabs: Chip {
-                    text: label;
-                    selected: i == ExtrasState.tab;
-                    clicked => { ExtrasState.tab-chosen(i); }
-                }
-            }
-            if ExtrasState.tab > 0: ExtrasPane { vertical-stretch: 1; }
-            if ExtrasState.tab == 0: HorizontalLayout {
-                spacing: 10px;
-                Heading { text: TitleState.count-label; vertical-alignment: center; }
-                Btn {
-                    text: TitleState.newest-first ? "Сначала новые" : "Сначала первые";
-                    kind: BtnKind.ghost;
-                    clicked => { TitleState.toggle-order(); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if TitleState.variants.length > 0: Text {
-                    text: TitleState.variant-label;
-                    color: Theme.text-dim;
-                    vertical-alignment: center;
-                }
-                if TitleState.variants.length > 0: ComboBox {
-                    model: TitleState.variants;
-                    current-index <=> TitleState.variant;
-                    selected => { TitleState.variant-chosen(self.current-index); }
-                    min-width: 220px;
-                }
-            }
-            if ExtrasState.tab == 0: ListView {
-                vertical-stretch: 1;
-                for row[i] in TitleState.rows: ItemLine {
-                    item: row;
-                    anime: TitleState.is-anime;
-                    read => { TitleState.read(i); }
-                    mark(done) => { TitleState.mark(i, done); }
-                    download => { TitleState.download(i); }
-                    remove => { TitleState.remove(i); }
-                    kodik => { TitleState.kodik(i); }
-                }
-            }
-        }
+        TitleContent {}
     }
     if TitleState.loaded && ExtrasState.form-open: ReviewForm {}
     if TitleState.loaded && ExtrasState.viewer-open: CoverViewer {}

@@ -271,7 +271,13 @@ fn load_titles(app: &mut App) {
         v.feed_error = v.feed.apply(ticket, result).err().map(|e| human_error(&e));
         if top {
             for item in &v.feed.list().items()[v.cards.count()..] {
-                blocks::push_card(&mut v.cards, &mut app.images, v.site, &item.title, item.views);
+                let mut card = blocks::feed_card(item);
+                if let Some(views) = item.views {
+                    card.meta = format!("Просмотры: {views}").into();
+                }
+                let site = item.title.site().unwrap_or(v.site);
+                v.cards
+                    .push(&mut app.images, card, models::cover_req(site, &item.title));
             }
         } else {
             for item in &v.feed.list().items()[v.updates.count()..] {

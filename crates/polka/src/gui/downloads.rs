@@ -144,7 +144,12 @@ fn push(app: &mut App) {
         .iter()
         .filter(|r| matches!(r.state, DownloadState::Running | DownloadState::Queued))
         .count();
-    app.ui.global::<Nav>().set_downloads_active(running as i32);
+    let badge = if running > 0 {
+        running.to_string().into()
+    } else {
+        Default::default()
+    };
+    app.ui.global::<Nav>().set_downloads_active(badge);
 }
 
 fn line(r: &DownloadRow, names: &HashMap<(Site, String), String>) -> DownloadLine {

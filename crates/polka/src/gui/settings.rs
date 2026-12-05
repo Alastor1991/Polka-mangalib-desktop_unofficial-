@@ -94,10 +94,12 @@ pub fn wire(ui: &AppWindow) {
         let look = match index {
             0 => Look::Expressive,
             1 => Look::Screentone,
+            2 => Look::Site,
             _ => return,
         };
         app_do(move |app| {
             app.ui.global::<Theme>().set_look(look.into());
+            app.refresh_avatar();
             save_appearance(app, |config| config.look = look);
         });
     });

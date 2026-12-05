@@ -155,9 +155,7 @@ fn add_items(app: &mut App, items: Vec<ShelfItem>) {
         let card = TitleCardData {
             name: item.name.as_str().into(),
             meta: meta.into(),
-            badge: "".into(),
-            cover: Image::default(),
-            has_cover: false,
+            ..Default::default()
         };
         app.library.cards.push(&mut app.images, card, cover_req(&item));
         app.library.items.push(item);

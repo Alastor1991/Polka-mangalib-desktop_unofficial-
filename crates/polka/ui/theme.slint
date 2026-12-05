@@ -1,14 +1,14 @@
 // Оформление Полки: цвета, формы и шрифты. Все экраны берут их отсюда, а не пишут свои.
 //
-// Оформлений два, выбираются в настройках:
+// Оформление выбирают в настройках:
 // - «Экспрессив»: цвета окна считаются по обложке открытого тайтла, крупные
 //   скругления, жирный широкий шрифт;
-// - «Скринтон»: печатная манга, бумага и тушь, растр, рамки как у панелей.
+// - «Скринтон»: печатная манга, бумага и тушь, растр, рамки как у панелей;
+// - «Сайт»: шапка и панели MangaLib, шрифт Open Sans.
 //
-// Экраны не проверяют, какое оформление выбрано. Они берут токены ниже и общие
-// виджеты из widgets.slint, а виджеты уже рисуют каждое оформление по-своему.
+// Цвета и размеры общих виджетов и экранов задаются здесь.
 
-export enum Look { expressive, screentone }
+export enum Look { expressive, screentone, site }
 
 // Роли цветов «Экспрессива» в духе Material 3. Считает их ядро
 // (polka_core::palette) по обложке или по запасному цвету, окно только подставляет.
@@ -60,6 +60,17 @@ export global Theme {
 
     out property <bool> tone: look == Look.screentone;
 
+    out property <bool> site: look == Look.site;
+    out property <color> header: dark ? #252527 : #FFF3E0;
+    out property <color> filled: dark ? #EF6C00 : #FF9100;
+    out property <color> plain-bg: dark ? #FFFFFF1A : #0000000D;
+    out property <color> plain-fg: dark ? #B0B3B8 : #000000CC;
+    out property <color> button-border: dark ? #3A3A40 : #DCDEE2;
+    out property <color> field-bg: dark ? #1A1A1A : #FFFFFF;
+    out property <color> field-border: dark ? #3B3D45 : #DCDEE2;
+    out property <color> hover-bg: dark ? #7474801A : #7474800D;
+    out property <color> link: site ? (dark ? #F29766 : #FF6D00) : accent;
+
     // --- Краски «Скринтона» ---
     out property <color> paper: dark ? #1C1A17 : #F1ECE1;
     out property <color> paper-light: dark ? #23211D : #FBF8F1;
@@ -70,58 +81,58 @@ export global Theme {
 
     // --- Цвета. Имена прежние, экраны их уже используют ---
     // В «Экспрессиве» фон окна темнее листа с содержимым, чтобы лист читался слоем.
-    out property <color> bg: tone ? paper : dark ? scheme.surface.darker(40%) : scheme.surface-container;
-    out property <color> surface: tone ? paper-light : scheme.surface-container-low;
-    out property <color> surface-2: tone ? (dark ? #2A2723 : #E6DFD0) : scheme.surface-container;
-    out property <color> surface-3: tone ? (dark ? #36322C : #D9D0BE) : scheme.surface-container-high;
-    out property <color> border: tone ? ink : scheme.outline-variant;
-    out property <color> text: tone ? ink : scheme.on-surface;
-    out property <color> text-dim: tone ? (dark ? #CFC7B8 : #3A3630) : scheme.on-surface-variant;
-    out property <color> text-faint: tone ? (dark ? #A8A294 : ink-soft) : scheme.outline;
-    out property <color> accent: tone ? red : scheme.primary;
-    out property <color> accent-hover: tone ? red.darker(15%) : scheme.primary.brighter(8%);
-    out property <color> on-accent: tone ? #FFFFFF : scheme.on-primary;
-    out property <color> accent-soft: tone ? red.transparentize(82%) : scheme.primary-container;
-    out property <color> danger: tone ? red : (dark ? #FFB4AB : #BA1A1A);
+    out property <color> bg: site ? (dark ? #0A0A0A : #F2F2F3) : tone ? paper : dark ? scheme.surface.darker(40%) : scheme.surface-container;
+    out property <color> surface: site ? (dark ? #1C1C1C : #FFFFFF) : tone ? paper-light : scheme.surface-container-low;
+    out property <color> surface-2: site ? (dark ? #252527 : #FFFFFF) : tone ? (dark ? #2A2723 : #E6DFD0) : scheme.surface-container;
+    out property <color> surface-3: site ? (dark ? #303032 : #FFFFFF) : tone ? (dark ? #36322C : #D9D0BE) : scheme.surface-container-high;
+    out property <color> border: site ? (dark ? #545458A6 : #E5E5E5) : tone ? ink : scheme.outline-variant;
+    out property <color> text: site ? (dark ? #BFBFBF : #212529) : tone ? ink : scheme.on-surface;
+    out property <color> text-dim: site ? (dark ? #EBEBF580 : #8A8A8E) : tone ? (dark ? #CFC7B8 : #3A3630) : scheme.on-surface-variant;
+    out property <color> text-faint: site ? text-dim : tone ? (dark ? #A8A294 : ink-soft) : scheme.outline;
+    out property <color> accent: site ? #FF9100 : tone ? red : scheme.primary;
+    out property <color> accent-hover: site ? link : tone ? red.darker(15%) : scheme.primary.brighter(8%);
+    out property <color> on-accent: site || tone ? #FFFFFF : scheme.on-primary;
+    out property <color> accent-soft: site ? (dark ? #303335 : #ECF6FF) : tone ? red.transparentize(82%) : scheme.primary-container;
+    out property <color> danger: site ? (dark ? #DE7072 : #F44336) : tone ? red : (dark ? #FFB4AB : #BA1A1A);
     out property <color> danger-soft: danger.transparentize(85%);
-    out property <color> ok: tone ? (dark ? #7BC47F : #1F6E2A) : (dark ? #8BD88F : #2E7D32);
+    out property <color> ok: site ? (dark ? #4BAF50 : #3CCE7B) : tone ? (dark ? #7BC47F : #1F6E2A) : (dark ? #8BD88F : #2E7D32);
     out property <color> reader-bg: #0B0B0C;
     out property <color> overlay: #000000A0;
 
     // Выбранный элемент: вкладка, пункт панели, фильтр. В «Экспрессиве» это
     // заливка основным цветом, в «Скринтоне» тушь.
-    out property <color> selected-bg: tone ? ink : scheme.primary;
-    out property <color> selected-fg: tone ? paper : scheme.on-primary;
+    out property <color> selected-bg: site ? filled : tone ? ink : scheme.primary;
+    out property <color> selected-fg: site ? #FFFFFF : tone ? paper : scheme.on-primary;
     // Тональная кнопка и подложка второстепенных элементов.
-    out property <color> tonal-bg: tone ? paper-light : scheme.surface-container-high;
-    out property <color> tonal-fg: tone ? ink : scheme.on-secondary-container;
+    out property <color> tonal-bg: site ? (dark ? #2C2C30 : #FFFFFF) : tone ? paper-light : scheme.surface-container-high;
+    out property <color> tonal-fg: site ? text : tone ? ink : scheme.on-secondary-container;
     // Счётчик на пункте панели и на фильтре: одинаковый везде. В «Экспрессиве»
     // основной цвет, в «Скринтоне» красная квадратная плашка.
-    out property <color> badge-bg: tone ? red : scheme.primary;
-    out property <color> badge-fg: tone ? #FFFFFF : scheme.on-primary;
-    out property <length> badge-radius: tone ? 0px : 9px;
+    out property <color> badge-bg: site ? filled : tone ? red : scheme.primary;
+    out property <color> badge-fg: site || tone ? #FFFFFF : scheme.on-primary;
+    out property <length> badge-radius: site ? 4px : tone ? 0px : 9px;
     // Метка «новое», значок непрочитанного.
-    out property <color> highlight: tone ? red : scheme.tertiary;
-    out property <color> on-highlight: tone ? #FFFFFF : scheme.on-tertiary;
+    out property <color> highlight: site ? (dark ? #79A5D8 : #007DEB) : tone ? red : scheme.tertiary;
+    out property <color> on-highlight: site || tone ? #FFFFFF : scheme.on-tertiary;
     // Фон оценки: «печенька» в «Экспрессиве», «взрыв» в «Скринтоне».
-    out property <color> score-bg: tone ? yellow : scheme.on-primary-container;
-    out property <color> score-fg: tone ? #111111 : scheme.on-primary;
+    out property <color> score-bg: site ? ok : tone ? yellow : scheme.on-primary-container;
+    out property <color> score-fg: site ? #FFFFFF : tone ? #111111 : scheme.on-primary;
 
     // --- Форма ---
     // Карточки, панели, полосы списков.
-    out property <length> radius: tone ? 0px : 28px;
+    out property <length> radius: site ? 8px : tone ? 0px : 28px;
     // Поля ввода, мелкие кнопки, значки.
-    out property <length> radius-small: tone ? 0px : 14px;
+    out property <length> radius-small: site ? 6px : tone ? 0px : 14px;
     // Обложки.
-    out property <length> radius-cover: tone ? 0px : 24px;
+    out property <length> radius-cover: site ? 6px : tone ? 0px : 24px;
     // Метки жанров и тегов.
-    out property <length> radius-tag: tone ? 0px : 10px;
+    out property <length> radius-tag: site ? 4px : tone ? 0px : 10px;
     // Кнопки и «таблетки» скругляются до половины высоты.
-    out property <bool> pill: !tone;
+    out property <bool> pill: !tone && !site;
     // Рамка панелей и кнопок. В «Экспрессиве» рамок почти нет, форму держит заливка.
     out property <length> stroke: tone ? 3px : 0px;
     out property <length> stroke-thin: tone ? 2px : 1px;
-    out property <color> stroke-color: tone ? ink : scheme.outline-variant;
+    out property <color> stroke-color: site ? border : tone ? ink : scheme.outline-variant;
     // Жёсткая тень без размытия, как у печатной плашки.
     out property <length> shadow: tone ? 4px : 0px;
     out property <color> shadow-color: ink;
@@ -131,55 +142,58 @@ export global Theme {
     out property <bool> halftone: tone;
     // Слои. В «Экспрессиве» мягкая тень с оттенком схемы, в «Скринтоне»
     // тень из растровых точек, сдвинутая вправо вниз, как в печатной манге.
-    out property <color> elevation: dark ? #000000B0 : scheme.primary.darker(60%).transparentize(70%);
+    out property <color> elevation: site ? #0000001F : dark ? #000000B0 : scheme.primary.darker(60%).transparentize(70%);
     // Растровая тень: тушь на бумаге, в ночной печати светлые точки.
     out property <color> halftone-shadow: dark ? #F1ECE1 : #111111;
     out property <float> halftone-shadow-density: dark ? 0.55 : 1.0;
     // Панель разделов «Скринтона» всегда тёмная: в ночной печати она темнее
     // листа, иначе станет самым ярким пятном экрана.
-    out property <color> rail-bg: tone ? (dark ? #0A0A09 : #111111) : bg;
-    out property <color> rail-fg: tone ? #F1ECE1 : scheme.on-surface-variant;
-    out property <color> rail-selected-bg: tone ? #F1ECE1 : selected-bg;
-    out property <color> rail-selected-fg: tone ? #111111 : selected-fg;
+    out property <color> rail-bg: site ? header : tone ? (dark ? #0A0A09 : #111111) : bg;
+    out property <color> rail-fg: site ? text : tone ? #F1ECE1 : scheme.on-surface-variant;
+    out property <color> rail-selected-bg: site ? transparent : tone ? #F1ECE1 : selected-bg;
+    out property <color> rail-selected-fg: site ? accent : tone ? #111111 : selected-fg;
     // Подложка под содержимым справа от панели разделов.
-    out property <color> sheet: tone ? paper : dark ? scheme.surface-container-low : scheme.surface;
+    out property <color> sheet: site ? bg : tone ? paper : dark ? scheme.surface-container-low : scheme.surface;
     // Контейнер раздела на листе: в тёмном «Экспрессиве» на полступени светлее
     // обычного, иначе он сливается с листом; в «Скринтоне» это панель манги.
-    out property <color> panel: tone ? paper-light : dark ? scheme.surface-container.mix(scheme.surface-container-high, 0.2) : scheme.surface-container-low;
+    out property <color> panel: site ? surface : tone ? paper-light : dark ? scheme.surface-container.mix(scheme.surface-container-high, 0.2) : scheme.surface-container-low;
 
     // --- Шрифты ---
     // Заголовки, крупные цифры, кнопки.
-    out property <string> font-display: tone ? "Unbounded" : "Polka Flex Wide";
+    out property <string> font-display: site ? "Open Sans" : tone ? "Unbounded" : "Polka Flex Wide";
     // Основной текст.
-    out property <string> font-text: tone ? "PT Serif" : "Roboto Flex";
+    out property <string> font-text: site ? "Open Sans" : tone ? "PT Serif" : "Roboto Flex";
     // Даты, счётчики, служебные строки.
-    out property <string> font-mono: tone ? "PT Mono" : "Roboto Flex";
-    out property <int> weight-display: 900;
-    out property <int> weight-label: tone ? 500 : 700;
+    out property <string> font-mono: site ? "Open Sans" : tone ? "PT Mono" : "Roboto Flex";
+    out property <int> weight-display: site ? 600 : 900;
+    out property <int> weight-label: site ? 400 : tone ? 500 : 700;
     // Подписи вкладок, кнопок и заголовков пишутся капсом.
     out property <bool> caps: tone;
 
-    out property <length> gap: tone ? 14px : 12px;
-    out property <length> pad: tone ? 18px : 20px;
+    out property <length> gap: site ? 16px : tone ? 14px : 12px;
+    out property <length> pad: site ? 16px : tone ? 18px : 20px;
 
-    out property <length> font-small: tone ? 13px : 12px;
+    out property <length> font-small: site || tone ? 13px : 12px;
     out property <length> font-body: tone ? 15px : 14px;
     out property <length> font-large: 16px;
-    out property <length> font-h2: tone ? 20px : 22px;
-    out property <length> font-h1: tone ? 40px : 48px;
+    out property <length> font-h2: site ? 18px : tone ? 20px : 22px;
+    out property <length> font-h1: site ? 24px : tone ? 40px : 48px;
 
     // Высота кнопок: обычной, главной («Читать») и мелкой.
-    out property <length> button-height: tone ? 44px : 48px;
-    out property <length> button-hero-height: tone ? 60px : 64px;
-    out property <length> button-compact-height: tone ? 32px : 36px;
+    out property <length> button-height: site ? 32px : tone ? 44px : 48px;
+    out property <length> button-hero-height: site ? 36px : tone ? 60px : 64px;
+    out property <length> button-compact-height: site || tone ? 32px : 36px;
 
     // Боковая панель разделов.
     out property <length> nav-width: tone ? 84px : 96px;
 
     // Размер карточки тайтла в сетках.
-    out property <length> card-width: 156px;
-    out property <length> card-cover-height: 222px;
-    out property <length> card-height: card-cover-height + (tone ? 74px : 66px);
+    out property <length> card-width: site ? 135px : 156px;
+    out property <length> card-cover-height: site ? 189px : 222px;
+    out property <length> card-height: card-cover-height + (site ? 62px : tone ? 74px : 66px);
+
+    out property <length> catalog-width: site ? 161px : card-width;
+    out property <length> catalog-cover-height: site ? 226px : card-cover-height;
 
     // Подпись в нужном регистре: экраны пишут обычным, капс включает оформление.
     public pure function label(s: string) -> string {

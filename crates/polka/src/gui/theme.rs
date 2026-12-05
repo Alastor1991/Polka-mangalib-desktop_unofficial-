@@ -11,6 +11,7 @@ impl From<Look> for super::Look {
         match look {
             Look::Expressive => Self::Expressive,
             Look::Screentone => Self::Screentone,
+            Look::Site => Self::Site,
         }
     }
 }
@@ -19,6 +20,7 @@ pub(super) fn init(ui: &AppWindow, config: &Config) {
     let look = match std::env::var("POLKA_DEV_LOOK").as_deref() {
         Ok("expressive") => Look::Expressive,
         Ok("screentone") => Look::Screentone,
+        Ok("site") => Look::Site,
         _ => config.look,
     };
     let dark = match std::env::var("POLKA_DEV_DARK").as_deref() {

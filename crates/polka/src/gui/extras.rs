@@ -495,10 +495,7 @@ fn fill_section(app: &mut App) {
                 .and_then(|f| f.md.as_deref().or(f.default.as_deref()).or(f.thumbnail.as_deref()));
             let card = TitleCardData {
                 name: c.info.clone().unwrap_or_else(|| format!("Обложка {}", n + 1)).into(),
-                meta: "".into(),
-                badge: "".into(),
-                cover: Image::default(),
-                has_cover: false,
+                ..Default::default()
             };
             let req = small.map(|url| ImageReq::Url {
                 site,
@@ -820,9 +817,7 @@ fn character_card(site: Site, c: &TitleCharacter) -> (TitleCardData, Option<Imag
     let card = TitleCardData {
         name: name.into(),
         meta: role.into(),
-        badge: "".into(),
-        cover: Image::default(),
-        has_cover: false,
+        ..Default::default()
     };
     (card, req)
 }

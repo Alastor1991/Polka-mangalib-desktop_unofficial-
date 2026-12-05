@@ -1,7 +1,7 @@
 // Каталог: сайт, поиск, сортировка, фильтры и сетка тайтлов.
-import { LineEdit, ComboBox, ListView, CheckBox, TabWidget, ScrollView } from "std-widgets.slint";
+import { ComboBox, ListView, CheckBox, TabWidget, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Btn, BtnKind, Chip, CardGrid, TitleCardData, ListState, IconBtn, Heading, Dim, Divider } from "../widgets.slint";
+import { Btn, BtnKind, Field, Chip, CardGrid, TitleCardData, ListState, IconBtn, Heading, Dim, Divider } from "../widgets.slint";
 
 // Строка панели фильтров. `kind`: 0 – заголовок, 1 – пункт с тремя
 // состояниями (нет, включить, исключить), 2 – пункт с галочкой.
@@ -150,13 +150,13 @@ component FilterPanel inherits Rectangle {
                     for r[i] in CatalogState.ranges: HorizontalLayout {
                         spacing: 6px;
                         Text { text: r.label; width: 110px; color: Theme.text; vertical-alignment: center; }
-                        LineEdit {
+                        Field {
                             text: r.from;
                             placeholder-text: "от";
                             input-type: decimal;
                             edited(t) => { CatalogState.range-edited(i, t, r.to); }
                         }
-                        LineEdit {
+                        Field {
                             text: r.to;
                             placeholder-text: "до";
                             input-type: decimal;
@@ -184,7 +184,8 @@ component FilterPanel inherits Rectangle {
                 VerticalLayout {
                     padding-top: 8px;
                     spacing: 6px;
-                    LineEdit {
+                    Field {
+                        search: true;
                         placeholder-text: "Найти тег";
                         text <=> CatalogState.tag-query;
                         edited => { CatalogState.tag-search(); }
@@ -208,8 +209,11 @@ component FilterPanel inherits Rectangle {
 }
 
 export component CatalogScreen inherits Rectangle {
+    background: Theme.site ? Theme.panel : transparent;
+    border-radius: Theme.radius;
     property <length> bar-height: bar.preferred-height;
     grid := CardGrid {
+        catalog: true;
         y: bar-height;
         height: parent.height - bar-height;
         items: CatalogState.items;
@@ -235,7 +239,8 @@ export component CatalogScreen inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 8px;
-            LineEdit {
+            Field {
+                search: true;
                 placeholder-text: "Название, автор, альтернативное название";
                 text <=> CatalogState.query;
                 accepted => { CatalogState.search(); }
