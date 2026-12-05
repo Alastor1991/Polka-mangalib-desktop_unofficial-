@@ -25,7 +25,13 @@
 
 Цвета std-виджетов (`LineEdit`, `ComboBox`, `CheckBox`, `Switch`, `TextEdit`,
 `TabWidget`, `ProgressIndicator`, `Spinner`) снаружи не меняются, поэтому в
-трёх оформлениях они чужие. Заменить своими в `widgets.slint`:
+трёх оформлениях они чужие. Заменить своими в `widgets.slint`.
+
+Что уже есть: `Field` нарисован только для «Сайта», в «Экспрессиве» и
+«Скринтоне» это пока обёртка над std `LineEdit` (`if !Theme.site: LineEdit`),
+её ветки надо дописать. В `screens/settings.slint` лежат местные обёртки
+`SettingsSwitch` и `SettingsComboBox` в стиле сайта: их надо перенести в
+общие `Toggle` и `Select` с тремя ветками.
 
 | Свой | Вместо | Экспрессив | Скринтон | Сайт |
 |---|---|---|---|---|

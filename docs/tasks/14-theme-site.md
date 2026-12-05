@@ -113,7 +113,8 @@ CSS-переменные сайта, светлая / тёмная схема:
 3. `ui/app.slint` и `ui/nav.slint`: при `Theme.site` вместо боковой панели
    шапка сверху, как описано. Чтобы пункты разделов не дублировать в двух
    местах, перенесите их в модель: в `nav.slint` структура `NavEntry {
-   icon: image, label: string, screen: Screen, bottom: bool }` и свойство
+   icon: image, label: string, screen: Screen, bottom: bool }` (позже
+   добавлено поле `auth-only: bool` и функция `Nav.badge-for(screen)`) и свойство
    `Nav.entries` со списком по умолчанию (Главная, Каталог, Библиотека,
    Загрузки; Настройки с `bottom: true`). Боковая панель и шапка рисуют
    пункты из `Nav.entries` (`for`), счётчик загрузок по `screen ==
