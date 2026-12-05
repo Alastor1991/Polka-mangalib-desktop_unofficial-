@@ -1,3 +1,4 @@
+import { Theme } from "theme.slint";
 import { SettingsState } from "screens/settings.slint";
 import { NotificationsState } from "screens/notifications.slint";
 
@@ -17,14 +18,14 @@ export struct NavEntry {
 export global Nav {
     // Новые разделы добавляйте только сюда. Обе панели берут пункты из этого списка.
     out property <[NavEntry]> entries: [
-        { icon: @image-url("icons/home.svg"), label: "Главная", screen: Screen.home, bottom: false, auth-only: false },
-        { icon: @image-url("icons/catalog.svg"), label: "Каталог", screen: Screen.catalog, bottom: false, auth-only: false },
+        { icon: Theme.site ? @image-url("icons/home-header.svg") : @image-url("icons/home.svg"), label: "Главная", screen: Screen.home, bottom: false, auth-only: false },
+        { icon: Theme.site ? @image-url("icons/catalog-header.svg") : @image-url("icons/catalog.svg"), label: "Каталог", screen: Screen.catalog, bottom: false, auth-only: false },
         { icon: @image-url("icons/search.svg"), label: "Поиск", screen: Screen.search, bottom: false, auth-only: false },
-        { icon: @image-url("icons/library.svg"), label: "Библиотека", screen: Screen.library, bottom: false, auth-only: false },
-        { icon: @image-url("icons/download.svg"), label: "Загрузки", screen: Screen.downloads, bottom: false, auth-only: false },
+        { icon: Theme.site ? @image-url("icons/library-header.svg") : @image-url("icons/library.svg"), label: "Библиотека", screen: Screen.library, bottom: false, auth-only: false },
+        { icon: Theme.site ? @image-url("icons/download-header.svg") : @image-url("icons/download.svg"), label: "Загрузки", screen: Screen.downloads, bottom: false, auth-only: false },
         { icon: @image-url("icons/bell.svg"), label: "Уведомления", screen: Screen.notifications, bottom: false, auth-only: true },
         { icon: @image-url("icons/chat.svg"), label: "Сообщения", screen: Screen.messages, bottom: false, auth-only: true },
-        { icon: @image-url("icons/settings.svg"), label: "Настройки", screen: Screen.settings, bottom: true, auth-only: false },
+        { icon: Theme.site ? @image-url("icons/settings-header.svg") : @image-url("icons/settings.svg"), label: "Настройки", screen: Screen.settings, bottom: true, auth-only: false },
     ];
     public pure function available(entry: NavEntry) -> bool {
         return !entry.auth-only || SettingsState.logged-in;

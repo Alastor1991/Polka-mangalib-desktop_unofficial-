@@ -1,7 +1,7 @@
 // Настройки: аккаунт, вид, сеть, загрузки.
-import { ComboBox, ScrollView, Switch } from "std-widgets.slint";
+import { ComboBox, Switch } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Btn, BtnKind, Field, Chip, Heading, Dim, FormRow } from "../widgets.slint";
+import { PageScrollView, Btn, BtnKind, Field, Chip, Heading, Dim, FormRow } from "../widgets.slint";
 
 export global SettingsState {
     in property <bool> logged-in;
@@ -65,10 +65,27 @@ component DarkSwitch inherits Rectangle {
     TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.toggle(); } }
 }
 
+component SettingsComboBox inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index <=> combo.current-index;
+    callback selected <=> combo.selected;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    border-radius: 3px;
+    // В тёмной схеме Fluent добавляет поверх фона 6 % белого.
+    // Вместе они дают цвет кнопки сайта #2C2C30.
+    background: Theme.site ? (Theme.dark ? #1F1F23 : Theme.tonal-bg) : transparent;
+    combo := ComboBox { model: root.model; }
+}
+
+component SettingsField inherits Field {
+    fill: Theme.panel;
+}
+
 export component SettingsScreen inherits Rectangle {
     background: Theme.site ? Theme.panel : transparent;
     border-radius: Theme.radius;
-    ScrollView {
+    PageScrollView {
         VerticalLayout {
             padding: Theme.pad;
             spacing: 16px;
@@ -83,7 +100,7 @@ export component SettingsScreen inherits Rectangle {
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                 }
-                if SettingsState.logged-in: Btn { text: "Выйти"; kind: BtnKind.danger; clicked => { SettingsState.logout(); } }
+                if SettingsState.logged-in: Btn { text: "Выйти"; kind: Theme.site ? BtnKind.secondary : BtnKind.danger; clicked => { SettingsState.logout(); } }
                 if !SettingsState.logged-in: Btn {
                     text: SettingsState.login-busy ? "Окно входа открыто…" : "Войти";
                     kind: BtnKind.primary;
@@ -97,9 +114,9 @@ export component SettingsScreen inherits Rectangle {
             FormRow {
                 alignment: start;
                 label: "Оформление";
-                Chip { text: "Экспрессив"; selected: !Theme.tone && !Theme.site; clicked => { SettingsState.look-chosen(0); } }
-                Chip { text: "Скринтон"; selected: Theme.tone; clicked => { SettingsState.look-chosen(1); } }
-                Chip { text: "Сайт"; selected: Theme.site; clicked => { SettingsState.look-chosen(2); } }
+                Chip { outlined: true; text: "Экспрессив"; selected: !Theme.tone && !Theme.site; clicked => { SettingsState.look-chosen(0); } }
+                Chip { outlined: true; text: "Скринтон"; selected: Theme.tone; clicked => { SettingsState.look-chosen(1); } }
+                Chip { outlined: true; text: "Сайт"; selected: Theme.site; clicked => { SettingsState.look-chosen(2); } }
             }
             FormRow {
                 alignment: start;
@@ -110,7 +127,7 @@ export component SettingsScreen inherits Rectangle {
             Heading { text: "Сеть"; }
             FormRow {
                 label: "Сетевой интерфейс";
-                Field {
+                SettingsField {
                     placeholder-text: "например enp4s0";
                     text <=> SettingsState.interface;
                     edited => { SettingsState.changed(); }
@@ -118,7 +135,7 @@ export component SettingsScreen inherits Rectangle {
             }
             FormRow {
                 label: "Прокси";
-                Field {
+                SettingsField {
                     placeholder-text: "socks5h://127.0.0.1:1080";
                     text <=> SettingsState.proxy;
                     edited => { SettingsState.changed(); }
@@ -129,7 +146,7 @@ export component SettingsScreen inherits Rectangle {
             Heading { text: "Загрузки и видео"; }
             FormRow {
                 label: "Сервер картинок";
-                ComboBox {
+                SettingsComboBox {
                     model: SettingsState.servers;
                     current-index <=> SettingsState.server;
                     selected => { SettingsState.server-chosen(self.current-index); }
@@ -137,7 +154,7 @@ export component SettingsScreen inherits Rectangle {
             }
             FormRow {
                 label: "Качество видео не выше";
-                ComboBox {
+                SettingsComboBox {
                     model: SettingsState.qualities;
                     current-index <=> SettingsState.quality;
                     selected => { SettingsState.quality-chosen(self.current-index); }
@@ -145,7 +162,7 @@ export component SettingsScreen inherits Rectangle {
             }
             FormRow {
                 label: "Картинок одновременно";
-                ComboBox {
+                SettingsComboBox {
                     model: SettingsState.concurrency-options;
                     current-index <=> SettingsState.concurrency;
                     selected => { SettingsState.concurrency-chosen(self.current-index); }
@@ -153,7 +170,7 @@ export component SettingsScreen inherits Rectangle {
             }
             FormRow {
                 label: "Кэш картинок, МБ";
-                Field {
+                SettingsField {
                     input-type: number;
                     text <=> SettingsState.cache-limit;
                     edited => { SettingsState.changed(); }
@@ -170,7 +187,7 @@ export component SettingsScreen inherits Rectangle {
             HorizontalLayout {
                 spacing: 10px;
                 Dim { text: "Библиотека: " + SettingsState.library-path; vertical-alignment: center; horizontal-stretch: 1; }
-                Btn { text: "Открыть"; kind: BtnKind.ghost; clicked => { SettingsState.open-library(); } }
+                Btn { text: "Открыть"; kind: Theme.site ? BtnKind.secondary : BtnKind.ghost; clicked => { SettingsState.open-library(); } }
             }
             HorizontalLayout {
                 alignment: start;

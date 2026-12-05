@@ -1,6 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Btn, Icon, Chip, TextTab, StripArrow, PaperPanel, SectionTitle, TabBar, TabItem, Card, Halftone, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
-import { ScrollView } from "std-widgets.slint";
+import { PageScrollView, Btn, Icon, Chip, TextTab, StripArrow, PaperPanel, SectionTitle, TabBar, TabItem, Card, Halftone, Heading, Dim, CardStrip, CardGrid, TitleCardData, RowItem, RowList, RowData, ListState, ListFooter } from "../widgets.slint";
 
 export enum HomeTab { overview, latest, own, top, news }
 
@@ -33,8 +32,8 @@ export global HomeState {
     callback more();
 }
 
-// Шапка блока и лента обложек. Стрелки листания стоят в шапке справа, а не
-// поверх обложек. Лента не прячется в `if`, иначе шапка не достанет до неё по id.
+// В «Сайте» стрелки листания лежат поверх обложек, в «Экспрессиве» стоят в шапке.
+// Лента остаётся вне `if`, чтобы кнопки в шапке могли к ней обратиться.
 // В «Скринтоне» заголовок наклеен ярлыком на панель, а стрелки так же сидят
 // на её верхней кромке справа: `edge` – расстояние от блока до этой кромки.
 component BlockHead inherits Rectangle {
@@ -46,10 +45,10 @@ component BlockHead inherits Rectangle {
     callback open(int);
     property <bool> arrows: root.cards.length > 0 && (strip.can-prev || strip.can-next);
     VerticalLayout {
-        spacing: Theme.site ? (root.cards.length > 0 ? 16px : 0px) : Theme.gap - 4px;
+        spacing: Theme.site ? (root.cards.length > 0 ? 12px : 0px) : Theme.gap - 4px;
         if !Theme.tone && root.heading != "": HorizontalLayout {
             padding-left: root.inset + (Theme.site ? 0px : 4px);
-            padding-right: root.inset;
+            padding-right: Theme.site ? 16px : root.inset;
             spacing: Theme.site ? 6px : Theme.gap;
             Heading { text: root.heading; horizontal-stretch: 0; }
             if Theme.site: VerticalLayout {
@@ -77,7 +76,7 @@ component BlockHead inherits Rectangle {
         }
         strip := CardStrip {
             visible: root.cards.length > 0;
-            height: root.cards.length > 0 ? Theme.card-height + 2 * self.bleed : 0px;
+            height: root.cards.length > 0 ? self.strip-height : 0px;
             items: root.cards;
             overlay-arrows: Theme.site;
             open(i) => { root.open(i); }
@@ -101,7 +100,7 @@ component BlockHead inherits Rectangle {
     }
 }
 
-component Overview inherits ScrollView {
+component Overview inherits PageScrollView {
     horizontal-scrollbar-policy: always-off;
     content-width: self.visible-width;
     content-height: body.preferred-height;
@@ -116,17 +115,17 @@ component Overview inherits ScrollView {
         padding-top: Theme.site ? 0px : 24px;
         padding-bottom: Theme.pad;
         alignment: start;
-        spacing: Theme.site ? 16px : Theme.tone ? 44px : 28px;
+        spacing: Theme.site ? 20px : Theme.tone ? 44px : 28px;
         // Каждый блок лежит в своей панели. В «Экспрессиве» это тональный
         // контейнер с асимметричным скруглением, в «Скринтоне» панель манги:
         // рамка тушью и жёсткая тень. Окно, лист, панель и обложки дают слои.
         for block[b] in HomeState.blocks: panel := PaperPanel {
           label: block.heading;
           VerticalLayout {
-            padding-top: Theme.site ? 16px : 20px + panel.label-room;
-            padding-bottom: Theme.site ? 16px : 12px;
+            padding-top: Theme.site ? 12px : 20px + panel.label-room;
+            padding-bottom: Theme.site && (block.cards.length == 0 || block.rows.length > 0 || block.all-updates) ? 16px : 12px;
             padding-left: Theme.site ? 16px : 8px;
-            padding-right: Theme.site ? 16px : 8px;
+            padding-right: Theme.site ? 0px : 8px;
             spacing: Theme.site ? 16px : Theme.gap - 4px;
             BlockHead {
                 inset: root.inset;
@@ -138,7 +137,7 @@ component Overview inherits ScrollView {
             }
             if block.rows.length > 0: HorizontalLayout {
                 padding-left: root.inset;
-                padding-right: root.inset;
+                padding-right: Theme.site ? 16px : root.inset;
                 Card {
                     VerticalLayout {
                         padding: Theme.site ? 0px : Theme.tone ? Theme.stroke : 12px;
@@ -164,7 +163,17 @@ component Overview inherits ScrollView {
     }
 }
 
+component HomeTabRow inherits Rectangle {
+    if Theme.site: Rectangle {
+        y: parent.height - self.height;
+        height: 1px;
+        background: Theme.dark ? #3A3A3C : #E5E5E5;
+    }
+    @children
+}
+
 component Tab inherits TabItem {
+    home-tab: true;
     in property <HomeTab> value;
     selected: value == HomeState.tab;
     clicked => { HomeState.tab-chosen(value); }
@@ -175,8 +184,9 @@ component Tab inherits TabItem {
 component SitePicker inherits HorizontalLayout {
     alignment: start;
     if !Theme.tone: TabBar {
+        home-tabs: true;
         for name[i] in HomeState.sites: TabItem {
-            text: name; quiet: true; selected: i == HomeState.site;
+            home-tab: true; text: name; quiet: true; selected: i == HomeState.site;
             clicked => { HomeState.site-chosen(i); }
         }
     }
@@ -191,7 +201,7 @@ component SitePicker inherits HorizontalLayout {
 
 export component HomeScreen inherits VerticalLayout {
     property <bool> narrow: self.width < 1040px;
-    spacing: Theme.gap;
+    spacing: Theme.site ? 20px : Theme.gap;
     Rectangle {
         background: Theme.site ? Theme.panel : transparent;
         border-radius: Theme.radius;
@@ -201,18 +211,21 @@ export component HomeScreen inherits VerticalLayout {
             padding-top: Theme.pad;
             padding-bottom: Theme.site ? Theme.pad : 0px;
             spacing: Theme.gap;
-            if root.narrow: SitePicker {}
-            HorizontalLayout {
-                spacing: 16px;
-                TabBar {
-                    Tab { text: "Главная"; value: HomeTab.overview; }
-                    Tab { text: "Обновления"; value: HomeTab.latest; }
-                    if HomeState.logged-in: Tab { text: "Мои обновления"; value: HomeTab.own; }
-                    Tab { text: "Топ"; value: HomeTab.top; }
-                    Tab { text: "Новости"; value: HomeTab.news; }
+            if root.narrow: HomeTabRow { SitePicker {} }
+            HomeTabRow {
+                HorizontalLayout {
+                    spacing: 16px;
+                    TabBar {
+                        home-tabs: true;
+                        Tab { text: "Главная"; value: HomeTab.overview; }
+                        Tab { text: "Обновления"; value: HomeTab.latest; }
+                        if HomeState.logged-in: Tab { text: "Мои обновления"; value: HomeTab.own; }
+                        Tab { text: "Топ"; value: HomeTab.top; }
+                        Tab { text: "Новости"; value: HomeTab.news; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if !root.narrow: VerticalLayout { alignment: center; SitePicker {} }
                 }
-                Rectangle { horizontal-stretch: 1; }
-                if !root.narrow: VerticalLayout { alignment: center; SitePicker {} }
             }
             if HomeState.tab == HomeTab.top: HorizontalLayout {
                 alignment: start;

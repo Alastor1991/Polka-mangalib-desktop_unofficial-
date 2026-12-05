@@ -113,7 +113,7 @@ component HeaderItem inherits Rectangle {
     width: square ? 32px : row.preferred-width;
     height: 32px;
     border-radius: 6px;
-    background: touch.has-hover ? Theme.hover-bg : square ? Theme.plain-bg : transparent;
+    background: touch.has-hover ? Theme.hover-bg : square ? (Theme.dark ? #303031 : #EFE3D2) : transparent;
     accessible-role: tab;
     accessible-label: entry.label;
     accessible-item-selected: Nav.section == entry.screen;
@@ -121,11 +121,14 @@ component HeaderItem inherits Rectangle {
     row := HorizontalLayout {
         alignment: center;
         spacing: 6px;
-        VerticalLayout { alignment: center; Icon { width: 14px; height: 14px; source: root.entry.icon; tint: root.foreground; } }
-        if !root.square: Text {
-            text: root.entry.label;
-            color: root.foreground; font-size: 14px; font-weight: 600;
-            vertical-alignment: center;
+        VerticalLayout { alignment: center; Icon { width: 16px; height: 16px; source: root.entry.icon; tint: root.foreground; } }
+        if !root.square: VerticalLayout {
+            alignment: center;
+            padding-bottom: 2px;
+            Text {
+                text: root.entry.label;
+                color: root.foreground; font-size: 14px; font-weight: 600;
+            }
         }
         if root.badge != "": VerticalLayout {
             alignment: center;
@@ -145,11 +148,14 @@ component HeaderItem inherits Rectangle {
 component SiteHeader inherits Rectangle {
     height: 56px;
     background: Theme.header;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-blur: 4px;
+    drop-shadow-color: #00000014;
     Rectangle {
-        width: min(1160px, parent.width - 32px);
+        width: min(1170px, parent.width - 32px);
         Text {
-            x: 0px; width: self.preferred-width;
-            text: "Полка"; color: Theme.text; font-size: 22px; font-weight: 700;
+            x: max(0px, (parent.width - 1160px) / 2); width: self.preferred-width;
+            text: "Полка"; color: Theme.text; font-size: 26px; font-weight: 700;
             vertical-alignment: center;
         }
         HorizontalLayout {

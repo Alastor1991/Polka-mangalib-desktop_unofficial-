@@ -1,7 +1,22 @@
 // Общие элементы интерфейса: кнопки, обложки, карточки тайтлов, сетка, строки
 // состояния. Экраны собираются из них.
 import { Theme } from "theme.slint";
-import { Spinner, LineEdit } from "std-widgets.slint";
+import { Spinner, LineEdit, ScrollView } from "std-widgets.slint";
+
+// На страницах «Сайта» полоса видна, пока читатель прокручивает страницу.
+export component PageScrollView inherits ScrollView {
+    vertical-scrollbar-policy: Theme.site && !hide-bar.running ? always-off : as-needed;
+    changed content-y => {
+        if Theme.site {
+            if hide-bar.running { hide-bar.restart(); } else { hide-bar.start(); }
+        }
+    }
+    hide-bar := Timer {
+        running: false;
+        interval: 600ms;
+        triggered => { self.stop(); }
+    }
+}
 
 export enum BtnKind { primary, secondary, ghost, danger }
 
@@ -76,15 +91,17 @@ export component Chip inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
     in property <string> badge;
+    in property <bool> outlined;
+    property <bool> site-outline: Theme.site && outlined && !selected;
     callback clicked();
     property <bool> hover: touch.has-hover;
     height: Theme.site || Theme.tone ? 32px : 36px;
     min-width: row.preferred-width + (Theme.site ? 28px : 24px);
     horizontal-stretch: 0;
     border-radius: Theme.site ? Theme.radius-small : Theme.pill ? self.height / 2 : 0px;
-    background: Theme.site ? (selected ? Theme.filled : hover ? Theme.hover-bg : Theme.plain-bg) : selected ? (Theme.tone ? Theme.ink : Theme.scheme.secondary-container) : hover ? Theme.surface-2 : transparent;
-    border-width: Theme.site || selected ? 0px : 1px;
-    border-color: Theme.stroke-color;
+    background: Theme.site ? (selected ? Theme.filled : hover ? Theme.hover-bg : site-outline ? transparent : Theme.plain-bg) : selected ? (Theme.tone ? Theme.ink : Theme.scheme.secondary-container) : hover ? Theme.surface-2 : transparent;
+    border-width: site-outline ? 1px : Theme.site || selected ? 0px : 1px;
+    border-color: site-outline ? (Theme.dark ? #363636 : Theme.button-border) : Theme.stroke-color;
     drop-shadow-offset-x: selected && Theme.tone ? 3px : 0px;
     drop-shadow-offset-y: selected && Theme.tone ? 3px : 0px;
     drop-shadow-color: selected && Theme.tone ? Theme.shadow-accent : transparent;
@@ -125,18 +142,20 @@ export component Chip inherits Rectangle {
 }
 
 export component TabBar inherits Rectangle {
+    in property <bool> home-tabs;
     background: Theme.site || Theme.tone ? transparent : Theme.scheme.surface-container;
     border-radius: Theme.radius;
     horizontal-stretch: 0;
-    if Theme.site: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+    if Theme.site && !root.home-tabs: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
     HorizontalLayout {
         padding: Theme.site || Theme.tone ? 0px : 4px;
-        spacing: Theme.site ? 24px : Theme.tone ? 8px : 4px;
+        spacing: Theme.site ? (root.home-tabs ? 16px : 24px) : Theme.tone ? 8px : 4px;
         @children
     }
 }
 
 export component TabItem inherits Rectangle {
+    in property <bool> home-tab;
     in property <string> text;
     in property <bool> selected;
     // Второстепенный переключатель: выбранный пункт тональный, а не основного цвета.
@@ -158,12 +177,18 @@ export component TabItem inherits Rectangle {
         font-family: Theme.tone ? Theme.font-display : Theme.font-text;
         font-size: Theme.tone ? 12px : 14px;
         font-weight: Theme.weight-label;
-        color: Theme.site ? (root.selected ? Theme.accent : Theme.text) : root.selected ? (root.quiet ? Theme.scheme.on-secondary-container : Theme.selected-fg) : root.quiet ? Theme.text-dim : Theme.text;
+        color: Theme.site && root.home-tab ? (root.selected ? Theme.text : Theme.dark ? #9A9A9A : Theme.text-dim)
+            : Theme.site ? (root.selected ? Theme.accent : Theme.text) : root.selected ? (root.quiet ? Theme.scheme.on-secondary-container : Theme.selected-fg) : root.quiet ? Theme.text-dim : Theme.text;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
     if Theme.site && root.selected: Rectangle {
-        y: parent.height - 2px; height: 2px; background: Theme.accent;
+        y: parent.height - self.height;
+        height: root.home-tab ? 3px : 2px;
+        width: root.home-tab ? label.preferred-width : parent.width;
+        border-top-left-radius: root.home-tab ? 3px : 0px;
+        border-top-right-radius: self.border-top-left-radius;
+        background: root.home-tab ? #FFAB40 : Theme.accent;
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -277,11 +302,12 @@ export component Cover inherits Rectangle {
     in property <bool> loaded;
     in property <string> placeholder;
     border-radius: Theme.radius-cover;
-    background: Theme.site ? Theme.hover-bg : Theme.surface-2;
+    background: Theme.site ? Theme.surface : Theme.surface-2;
     drop-shadow-offset-y: Theme.site ? 1px : 0px;
     drop-shadow-blur: Theme.site ? 3px : 0px;
-    drop-shadow-color: Theme.site ? #0000001F : transparent;
+    drop-shadow-color: Theme.site ? #0000001A : transparent;
     clip: true;
+    if Theme.site && !root.loaded: Rectangle { background: Theme.hover-bg; }
     if !root.loaded && root.placeholder != "": Text {
         x: 8px;
         width: parent.width - 16px;
@@ -324,11 +350,12 @@ export component TitleCard inherits Rectangle {
     callback clicked();
     property <bool> hover: touch.has-hover;
     width: catalog ? Theme.catalog-width : Theme.card-width;
-    height: Theme.card-height + cover-height - Theme.card-cover-height;
+    // В ленте сайта высоту задаёт самая длинная подпись.
+    height: Theme.site && show-kind ? contents.preferred-height : Theme.card-height + cover-height - Theme.card-cover-height;
     accessible-role: button;
     accessible-label: data.name;
     accessible-action-default => { clicked(); }
-    VerticalLayout {
+    contents := VerticalLayout {
         padding: Theme.site ? 0px : 4px;
         // Под обложкой место для её тени: растровая в «Скринтоне» сдвинута на 10 px.
         spacing: Theme.site ? 0px : Theme.tone ? 16px : 10px;
@@ -384,7 +411,7 @@ export component TitleCard inherits Rectangle {
         if Theme.site: Rectangle { height: 6px; }
         Text {
             text: root.data.name;
-            // Две строки под название у всех карточек: подписи в ряду на одной линии.
+            // В ленте сайта короткому названию хватает одной строки.
             height: Theme.site ? min(38px, self.preferred-height) : 38px;
             line-height-factor: Theme.site ? 0.94 : 1;
             vertical-alignment: top;
@@ -596,6 +623,7 @@ export component Field inherits HorizontalLayout {
     in property <string> placeholder-text;
     in property <InputType> input-type;
     in property <bool> search;
+    in property <color> fill: Theme.field-bg;
     callback edited(string);
     callback accepted(string);
     if !Theme.site: LineEdit {
@@ -610,7 +638,7 @@ export component Field inherits HorizontalLayout {
         min-width: 100px;
         border-width: 1px; border-radius: 5px;
         border-color: input.has-focus ? Theme.accent : Theme.field-border;
-        background: Theme.field-bg;
+        background: root.fill;
         forward-focus: input;
         if root.search: Icon {
             x: 9px; width: 14px; height: 14px;
@@ -901,13 +929,20 @@ export component CardStrip inherits Rectangle {
     out property <bool> can-next: strip.content-width + strip.content-x > strip.width;
     public function prev() { self.shift(self.step); }
     public function next() { self.shift(-self.step); }
-    height: Theme.card-height + 2 * bleed;
+    out property <length> strip-height: cards.preferred-height + 2 * bleed;
+    height: strip-height;
     property <length> gutter: Theme.site ? 16px : 20px;
     property <length> step: Theme.card-width + gutter;
     function shift(delta: length) {
         strip.content-x = clamp(strip.content-x + delta, min(0px, strip.width - strip.content-width), 0px);
     }
+    // Оставляем тени место слева и сверху, сохраняя шаг обложек.
+    property <length> shadow-room: Theme.site ? 3px : 0px;
     TouchArea {
+        x: -root.shadow-room;
+        y: -root.shadow-room;
+        width: root.width + root.shadow-room;
+        height: root.height + root.shadow-room;
         scroll-event(e) => {
             let old = strip.content-x;
             root.shift(e.delta-x != 0px ? e.delta-x : e.delta-y);
@@ -915,14 +950,20 @@ export component CardStrip inherits Rectangle {
             reject
         }
         strip := Flickable {
-            content-width: max(self.width, root.items.length * root.step - root.gutter + 2 * root.bleed);
+            content-width: max(self.width, cards.preferred-width + 2 * root.bleed + root.shadow-room);
             content-height: self.height;
             interactive: false;
-            for card[i] in root.items: TitleCard {
-                x: root.bleed + i * root.step;
-                y: root.bleed;
-                data: card; show-kind: true;
-                clicked => { root.open(i); }
+            cards := HorizontalLayout {
+                x: root.bleed + root.shadow-room;
+                y: root.bleed + root.shadow-room;
+                width: self.preferred-width;
+                height: self.preferred-height;
+                spacing: root.gutter;
+                cross-axis-alignment: start;
+                for card[i] in root.items: TitleCard {
+                    data: card; show-kind: true;
+                    clicked => { root.open(i); }
+                }
             }
         }
     }
@@ -932,7 +973,7 @@ export component CardStrip inherits Rectangle {
         clicked => { root.shift(root.step); }
     }
     if root.overlay-arrows && strip.content-width + strip.content-x > strip.width: StripArrow {
-        x: parent.width - self.width - root.bleed - 8px; y: root.bleed + (Theme.card-cover-height - self.height) / 2;
+        x: parent.width - self.width - root.bleed - (Theme.site ? 0px : 8px); y: root.bleed + (Theme.card-cover-height - self.height) / 2;
         glyph: "›"; accessible-label: "Листать вправо";
         clicked => { root.shift(-root.step); }
     }
@@ -954,7 +995,9 @@ export component TextTab inherits Rectangle {
     label := Text {
         text: Theme.tone ? root.text.to-uppercase() : root.text;
         font-family: Theme.tone ? Theme.font-mono : Theme.font-text;
-        font-size: Theme.tone ? 12px : Theme.font-body;
+        // В «Скринтоне» капс моноширинным: 14 px, иначе рядом с чипами он теряется.
+        font-size: Theme.tone ? 14px : Theme.font-body;
+        letter-spacing: Theme.tone ? 0.5px : 0px;
         font-weight: Theme.site ? 400 : root.selected ? 700 : 500;
         color: Theme.site ? (root.selected ? Theme.accent : Theme.text) : root.selected ? Theme.text : touch.has-hover ? Theme.text-dim : Theme.text-faint;
         horizontal-alignment: center;
