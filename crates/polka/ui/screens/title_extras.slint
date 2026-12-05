@@ -1,8 +1,8 @@
 // Разделы страницы тайтла, кроме глав: о тайтле (оценка, подписки, статистика,
 // авторы), связанные, похожие, персонажи, отзывы, обложки.
-import { ComboBox, LineEdit, TextEdit, CheckBox, ScrollView } from "std-widgets.slint";
+import { ComboBox, TextEdit, CheckBox, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Btn, BtnKind, Chip, Cover, Dim, Heading, Divider, LinkText, ListState, ListFooter, CardGrid, TitleCardData } from "../widgets.slint";
+import { Btn, BtnKind, Field, Chip, Cover, Dim, Heading, Divider, LinkText, ListState, ListFooter, CardGrid, TitleCardData } from "../widgets.slint";
 import { VoteBtn } from "../comments.slint";
 
 // Строка распределения: папка закладок или оценка.
@@ -563,7 +563,7 @@ export component ReviewForm inherits Rectangle {
             padding: 20px;
             spacing: 12px;
             Heading { text: "Новый отзыв"; }
-            LineEdit {
+            Field {
                 placeholder-text: "Заголовок";
                 text <=> ExtrasState.form-title;
             }

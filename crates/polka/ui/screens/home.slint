@@ -199,19 +199,36 @@ component SitePicker inherits HorizontalLayout {
     }
 }
 
+component TopFilters inherits VerticalLayout {
+    spacing: Theme.gap;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        for period[i] in ["День", "Неделя", "Месяц"]: Chip {
+            text: period; selected: i == HomeState.time;
+            clicked => { HomeState.time-chosen(i); }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        for name[i] in HomeState.groups: Chip {
+            text: name; selected: i == HomeState.group;
+            clicked => { HomeState.group-chosen(i); }
+        }
+    }
+}
+
 export component HomeScreen inherits VerticalLayout {
     property <bool> narrow: self.width < 1040px;
-    spacing: Theme.site ? 20px : Theme.gap;
+    spacing: Theme.gap;
     Rectangle {
-        background: Theme.site ? Theme.panel : transparent;
-        border-radius: Theme.radius;
         VerticalLayout {
-            padding-left: Theme.pad;
-            padding-right: Theme.pad;
-            padding-top: Theme.pad;
-            padding-bottom: Theme.site ? Theme.pad : 0px;
+            padding-left: Theme.site ? 0px : Theme.pad;
+            padding-right: self.padding-left;
+            padding-top: self.padding-left;
             spacing: Theme.gap;
-            if root.narrow: HomeTabRow { SitePicker {} }
+            if root.narrow: Rectangle { SitePicker {} }
             HomeTabRow {
                 HorizontalLayout {
                     spacing: 16px;
@@ -227,22 +244,7 @@ export component HomeScreen inherits VerticalLayout {
                     if !root.narrow: VerticalLayout { alignment: center; SitePicker {} }
                 }
             }
-            if HomeState.tab == HomeTab.top: HorizontalLayout {
-                alignment: start;
-                spacing: 8px;
-                for period[i] in ["День", "Неделя", "Месяц"]: Chip {
-                    text: period; selected: i == HomeState.time;
-                    clicked => { HomeState.time-chosen(i); }
-                }
-            }
-            if HomeState.tab == HomeTab.top: HorizontalLayout {
-                alignment: start;
-                spacing: 8px;
-                for name[i] in HomeState.groups: Chip {
-                    text: name; selected: i == HomeState.group;
-                    clicked => { HomeState.group-chosen(i); }
-                }
-            }
+            if !Theme.site && HomeState.tab == HomeTab.top: TopFilters {}
         }
     }
     if HomeState.tab == HomeTab.overview: Overview { vertical-stretch: 1; }
@@ -250,12 +252,18 @@ export component HomeScreen inherits VerticalLayout {
         vertical-stretch: 1;
         background: Theme.site ? Theme.panel : transparent;
         border-radius: Theme.radius;
-        if HomeState.tab == HomeTab.top: CardGrid {
-            vertical-stretch: 1;
-            items: HomeState.cards; state: HomeState.state;
-            open(i) => { HomeState.open(i); }
-            more => { HomeState.more(); }
-            retry => { HomeState.more(); }
+        if HomeState.tab == HomeTab.top: VerticalLayout {
+            if Theme.site: TopFilters {
+                padding-left: Theme.pad; padding-right: Theme.pad;
+                padding-top: Theme.pad;
+            }
+            CardGrid {
+                vertical-stretch: 1;
+                items: HomeState.cards; state: HomeState.state;
+                open(i) => { HomeState.open(i); }
+                more => { HomeState.more(); }
+                retry => { HomeState.more(); }
+            }
         }
         if HomeState.tab != HomeTab.top: RowList {
             x: Theme.site ? Theme.pad : 0px;

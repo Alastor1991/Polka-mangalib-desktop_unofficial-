@@ -3,7 +3,7 @@
 use libsocial::models::Me;
 use polka_core::Core;
 use polka_core::config::{Config, Look};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use super::models::strings;
 use super::{App, AppWindow, SettingsState, Theme, app_do, spawn};
@@ -82,6 +82,7 @@ pub fn wire(ui: &AppWindow) {
     s.on_skip_toggled(|i, on| {
         app_do(move |app| {
             let Some((key, _)) = SKIPS.get(i as usize) else { return };
+            app.ui.global::<SettingsState>().get_skip().set_row_data(i as usize, on);
             touch(app, |s| {
                 s.skip.retain(|k| k != key);
                 if on {

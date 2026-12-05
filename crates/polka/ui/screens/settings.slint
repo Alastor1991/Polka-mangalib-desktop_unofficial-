@@ -37,23 +37,35 @@ export global SettingsState {
     callback open-library();
 }
 
-component DarkSwitch inherits Rectangle {
+component SettingsSwitch inherits Rectangle {
     in property <string> label;
-    width: 48px; height: 28px;
-    border-radius: Theme.pill || Theme.site ? 14px : 0px;
-    border-width: Theme.stroke-thin;
-    border-color: Theme.stroke-color;
-    background: Theme.dark ? Theme.selected-bg : Theme.surface-2;
+    in property <bool> checked;
+    callback toggled(bool);
+    width: Theme.site ? 40px : 48px;
+    height: Theme.site ? 22px : 28px;
+    border-radius: Theme.pill || Theme.site ? self.height / 2 : 0px;
+    border-width: Theme.site && checked ? 0px : Theme.stroke-thin;
+    border-color: Theme.site ? (Theme.dark ? #FFFFFF99 : #00000099) : Theme.stroke-color;
+    background: Theme.site ? (checked ? #EF6C00 : Theme.dark ? #0000001A : #00000005)
+        : checked ? Theme.selected-bg : Theme.surface-2;
     accessible-role: switch;
     accessible-label: label;
-    accessible-checked: Theme.dark;
+    accessible-checked: checked;
     accessible-action-default => { root.toggle(); }
-    function toggle() { SettingsState.theme-toggled(!Theme.dark); }
+    function toggle() { root.toggled(!root.checked); }
     Rectangle {
-        width: 18px; height: self.width;
-        x: Theme.dark ? parent.width - self.width - 5px : 5px;
-        border-radius: Theme.pill || Theme.site ? 9px : 0px;
-        background: Theme.dark ? Theme.selected-fg : Theme.text;
+        width: Theme.site ? (root.checked ? 16px : 12px) : 18px;
+        height: self.width;
+        property <length> inset: Theme.site ? (root.checked ? 3px : 4px) : 5px;
+        x: root.checked ? parent.width - self.width - inset : inset;
+        border-radius: Theme.pill || Theme.site ? self.height / 2 : 0px;
+        background: Theme.site ? (root.checked ? #FFFFFF : Theme.dark ? #FFFFFFC9 : #00000099)
+            : root.checked ? Theme.selected-fg : Theme.text;
+    }
+    if Theme.site && focus.has-focus: Rectangle {
+        x: -2px; y: -2px;
+        width: root.width + 4px; height: root.height + 4px;
+        border-radius: self.height / 2; border-width: 1px; border-color: Theme.text;
     }
     forward-focus: focus;
     focus := FocusScope {
@@ -71,11 +83,10 @@ component SettingsComboBox inherits Rectangle {
     callback selected <=> combo.selected;
     horizontal-stretch: 1;
     vertical-stretch: 0;
-    border-radius: 3px;
-    // В тёмной схеме Fluent добавляет поверх фона 6 % белого.
-    // Вместе они дают цвет кнопки сайта #2C2C30.
-    background: Theme.site ? (Theme.dark ? #1F1F23 : Theme.tonal-bg) : transparent;
-    combo := ComboBox { model: root.model; }
+    combo := ComboBox {
+        width: Theme.site ? parent.width : max(self.preferred-width, self.min-width);
+        model: root.model;
+    }
 }
 
 component SettingsField inherits Field {
@@ -121,7 +132,11 @@ export component SettingsScreen inherits Rectangle {
             FormRow {
                 alignment: start;
                 label: Theme.tone ? "Ночная печать" : "Тёмная тема";
-                DarkSwitch { label: parent.label; }
+                SettingsSwitch {
+                    label: parent.label;
+                    checked: Theme.dark;
+                    toggled(on) => { SettingsState.theme-toggled(on); }
+                }
             }
 
             Heading { text: "Сеть"; }
@@ -179,7 +194,12 @@ export component SettingsScreen inherits Rectangle {
             Text { text: "mpv сам пропускает по разметке команды:"; color: Theme.text; }
             for name[i] in SettingsState.skip-options: FormRow {
                 label: name;
-                Switch {
+                if Theme.site: SettingsSwitch {
+                    label: name;
+                    checked: SettingsState.skip[i];
+                    toggled(on) => { SettingsState.skip-toggled(i, on); }
+                }
+                if !Theme.site: Switch {
                     checked: SettingsState.skip[i];
                     toggled => { SettingsState.skip-toggled(i, self.checked); }
                 }

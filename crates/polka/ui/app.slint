@@ -45,6 +45,10 @@ component NavItem inherits Rectangle {
         border-radius: Theme.tone ? 0px : 16px;
         background: root.selected ? Theme.rail-selected-bg
             : touch.has-hover ? (Theme.tone ? #3A3630 : Theme.surface-3) : transparent;
+        // Выбранный пункт «Скринтона» отмечен жёсткой красной тенью, как вкладка.
+        drop-shadow-offset-x: Theme.tone && root.selected ? 3px : 0px;
+        drop-shadow-offset-y: Theme.tone && root.selected ? 3px : 0px;
+        drop-shadow-color: Theme.tone && root.selected ? Theme.red : transparent;
         Icon {
             width: Theme.tone ? 24px : 22px;
             height: self.width;
@@ -102,7 +106,7 @@ component HeaderItem inherits Rectangle {
     in property <NavEntry> entry;
     property <bool> square: entry.bottom;
     property <string> badge: Nav.badge-for(entry.screen);
-    property <color> foreground: Nav.section == entry.screen ? Theme.accent : square ? Theme.plain-fg : Theme.text;
+    property <color> foreground: Nav.section == entry.screen ? Theme.accent : Theme.dark ? Theme.text : #B3B3B3;
     width: square ? 32px : row.preferred-width;
     height: 32px;
     border-radius: 6px;
@@ -117,7 +121,6 @@ component HeaderItem inherits Rectangle {
         VerticalLayout { alignment: center; Icon { width: 16px; height: 16px; source: root.entry.icon; tint: root.foreground; } }
         if !root.square: VerticalLayout {
             alignment: center;
-            padding-bottom: 2px;
             Text {
                 text: root.entry.label;
                 color: root.foreground; font-size: 14px; font-weight: 600;
