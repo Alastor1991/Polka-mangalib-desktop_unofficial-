@@ -5,7 +5,7 @@ Read the task file fully first, then CONTRIBUTING.md (rule 5: no account data in
 
 Before changing the database code, find where the lock error really comes from (which call, which other connection or process holds the write lock) and fix the cause, not the timeout. If a second window must not run, refuse clearly («Полка уже запущена») through a lock file next to the database instead of crashing.
 
-You may change: tools/mock-api/mock_api.py, crates/polka/src/gui/**, crates/polka-core/src/db.rs and the polka-core module the cause lives in, with tests. No new dependencies unless the task file allows them.
+You may change: tools/mock-api/mock_api.py, crates/polka/src/gui/**, crates/polka-core/src/db.rs, crates/polka-core/src/context.rs (where Db::open is called; a lock file for «Полка уже запущена» fits here), crates/polka-core/src/shelf.rs (the next-page decision moved out of gui/library.rs) and any other polka-core module the cause lives in, with tests. Do not use crates/libsocial/tests/fixtures/account_bookmarks.json for the mock (account data). No new dependencies unless the task file allows them.
 The machine is shared: run every cargo command as `nice -n 19 env CARGO_BUILD_JOBS=4 cargo ...`, one heavy command at a time. Your sandbox cannot open sockets or a display: write tests that do not need them, and say which checks must be run outside.
 Code comments in plain natural Russian. Never use the em dash U+2014.
 </task>

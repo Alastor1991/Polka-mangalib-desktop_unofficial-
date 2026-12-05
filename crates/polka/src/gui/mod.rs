@@ -580,7 +580,8 @@ impl App {
     }
 
     /// Отладочный старт для проверки экранов без мыши:
-    /// `POLKA_DEV_TAB=library|downloads|settings`,
+    /// `POLKA_DEV_TAB=home|catalog|library|downloads|settings` (иное значение открывает
+    /// каталог, а `POLKA_DEV_OPEN` при этом не читается),
     /// `POLKA_DEV_OPEN=mangalib:7965--chainsaw-man[:N]` открывает тайтл и, если задан
     /// номер, N-ю главу в порядке списка.
     fn dev_start(&mut self) {

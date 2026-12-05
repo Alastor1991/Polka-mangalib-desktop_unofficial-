@@ -8,7 +8,7 @@
 
 ```sh
 python3 tools/mock-api/mock_api.py 8765 crates/libsocial/tests/fixtures &
-POLKA_MOCK_LOG=/tmp/mock.log python3 tools/mock-api/mock_api.py 8765 crates/libsocial/tests/fixtures &  # с журналом запросов
+POLKA_MOCK_LOG=~/.cache/mock.log python3 tools/mock-api/mock_api.py 8765 crates/libsocial/tests/fixtures &  # с журналом запросов
 cargo build -p polka
 tools/mock-api/shot.sh home "" guest                               # главная гостем
 tools/mock-api/shot.sh catalog "" guest POLKA_DEV_TAB=catalog       # каталог гостем
@@ -20,7 +20,8 @@ tools/mock-api/shot.sh title "click:733:35" auth POLKA_DEV_OPEN=mangalib:7965--x
 поддельный токен: мок считает пользователя вошедшим (`tester`, id 101).
 
 Отладочные переменные окна: `POLKA_DEV_TAB=home|catalog|library|downloads|settings` открывает
-раздел, `POLKA_DEV_OPEN=сайт:slug[:N]` открывает тайтл и, если задан номер, N-ю главу.
+раздел (неизвестное значение открывает каталог), `POLKA_DEV_OPEN=сайт:slug[:N]` открывает тайтл и, если задан номер, N-ю главу.
+Действует одна из двух: при заданной `POLKA_DEV_TAB` переменная `POLKA_DEV_OPEN` не читается.
 
 Для снимков можно выбрать оформление через `POLKA_DEV_LOOK=expressive|screentone|site`.
 `POLKA_DEV_DARK=0` включает светлый вариант, `POLKA_DEV_DARK=1` включает тёмный.
